@@ -21,7 +21,6 @@ const storageFile = new CloudinaryStorage({
   cloudinary: cloudinary.v2,
   params: {
     folder: "chatapp",
-    resource_type: "raw",
     use_filename: true,
     overwrite: false,
     allowed_formats: ["jpg", "jpeg", "png", "svg", "webp","pdf", "docx", "txt" , "ts", "js", "tsx", "jsx", "zip"], // Add allowed formats here
