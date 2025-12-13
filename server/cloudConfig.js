@@ -23,7 +23,7 @@ const storageFile = new CloudinaryStorage({
     folder: "chatapp",
     use_filename: true,
     overwrite: false,
-    allowed_formats: ["jpg", "jpeg", "png", "svg", "webp","pdf", "docx", "txt" , "ts", "js", "tsx", "jsx", "zip"], // Add allowed formats here
+    allowed_formats: ["jpg", "jpeg", "png", "svg", "webp","pdf", "docx", "txt"], // Add allowed formats here
   },
 });
 
