@@ -58,6 +58,17 @@ export async function manageChannel(req, res) {
     notify(req.app.get("io"), [req.userId], "chat:state", {});
     return res.sendStatus(204);
   }
+  if (action === "leave") {
+    if (channel.admin.map(idOf).includes(req.userId)) fail(403, "Channel admins must stay in the channel");
+    const updated = await Channel.findOneAndUpdate(
+      { _id: channel._id, members: req.userId, admin: { $ne: req.userId } },
+      { $pull: { members: req.userId, moderators: req.userId } },
+      { new: true },
+    );
+    if (!updated) fail(404, "Channel membership not found");
+    notify(req.app.get("io"), [...channelAudience(updated), req.userId], "chat:channels", {});
+    return res.sendStatus(204);
+  }
   if (!validId(userId)) fail(400, "Select a user");
   if (!channel.admin.map(idOf).includes(req.userId)) fail(403, "Only admins can manage members");
   if (channel.admin.map(idOf).includes(userId)) fail(400, "Admins cannot be removed or reassigned");

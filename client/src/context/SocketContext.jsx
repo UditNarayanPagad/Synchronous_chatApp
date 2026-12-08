@@ -1,6 +1,8 @@
-import { createContext, useContext, useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { io } from "socket.io-client";
-import { toast } from "sonner";
+import { alertUser, personName } from "@/lib/notifications";
+import { chatKey, idOf, messageKey } from "@/lib/chat-api";
+import { useNavigate } from "react-router-dom";
 import { useAppStore } from "@/store";
 import { HOST } from "@/utils/constants";
 
@@ -8,6 +10,9 @@ const SocketContext = createContext(null);
 export const useSocket = () => useContext(SocketContext);
 
 export const SocketProvider = ({ children }) => {
+  const navigate = useNavigate();
+  const navigation = useRef(navigate);
+  useEffect(() => { navigation.current = navigate; }, [navigate]);
   const user = useAppStore(state => state.userInfo?.id);
   const [socket, setSocket] = useState(null);
 
@@ -26,15 +31,31 @@ export const SocketProvider = ({ children }) => {
       const state = useAppStore.getState();
       state.receiveMessage(message);
       refreshUnread();
-      if (message.channelId) {
-        const channel = state.channels.find(item => item._id === message.channelId);
-        const aliases = [state.userInfo?.email, state.userInfo?.email?.split("@")[0]].filter(Boolean);
-        const mentions = message.content?.match(/@[\w.+@-]+/g) ?? [];
-        const mentioned = mentions.some(value => aliases.includes(value.slice(1).toLowerCase()));
-        if (mentioned && message.sender?._id !== user && !state.unread[`channel:${message.channelId}`]?.muted) {
-          toast.info(`You were mentioned in ${channel?.name ?? "a channel"}`);
-        }
-      }
+      if (idOf(message.sender) === user) return;
+      const key = messageKey(message, user);
+      if (state.unread[key]?.muted) return;
+      if (!document.hidden && key === chatKey(state.selectedChatType, state.selectedChatData?._id)) return;
+      const channel = state.channels.find(item => item._id === message.channelId);
+      const aliases = [state.userInfo?.email, state.userInfo?.email?.split("@")[0]].filter(Boolean).map(value => value.toLowerCase());
+      const mentions = message.content?.match(/@[\w.+@-]+/g) ?? [];
+      const mentioned = channel && mentions.some(value => aliases.includes(value.slice(1).toLowerCase()));
+      const sender = personName(message.sender);
+      const title = channel ? (mentioned ? `${sender} mentioned you in ${channel.name}` : `${sender} in ${channel.name}`) : sender;
+      alertUser(title, {
+        body: (message.content ?? message.filename ?? "New message").slice(0, 140),
+        tag: key,
+        onOpen: () => {
+          const current = useAppStore.getState();
+          if (current.userInfo?.id !== user) return;
+          const target = message.channelId
+            ? current.channels.find(item => item._id === message.channelId) : message.sender;
+          if (target?._id) {
+            current.setSelectedChatType(message.channelId ? "channel" : "contact");
+            current.setSelectedChatData(target);
+          }
+          navigation.current("/chat");
+        },
+      });
     });
     connection.on("chat:update", message => {
       useAppStore.getState().receiveMessage(message, true);

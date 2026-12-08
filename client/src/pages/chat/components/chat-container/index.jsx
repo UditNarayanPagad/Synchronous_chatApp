@@ -1,17 +1,21 @@
+import { useState } from "react";
 import { useAppStore } from "@/store";
-import ChatHeader from "./components/chat-header"
-import MessageBar from "./components/message-bar"
-import MessageContainer from "./components/message-container"
+import ChatHeader from "./components/chat-header";
+import MessageBar from "./components/message-bar";
+import MessageContainer from "./components/message-container";
 
-const ChatContainer = () => {
-  const key = useAppStore(state => `${state.selectedChatType}:${state.selectedChatData?._id}`);
+function Conversation() {
+  const [searchOpen, setSearchOpen] = useState(false);
   return (
-    <div className="fixed top-0 w-[100vw] h-[100vh] bg-[#1b1c25] flex flex-col md:static md:flex-1 ">
-      <ChatHeader key={key}/>
-      <MessageContainer key={key}/>
-      <MessageBar key={key}/>
-    </div>
-  )
+    <main aria-label="Conversation" className="chat-pane chat-enter flex flex-col">
+      <ChatHeader searchOpen={searchOpen} onSearch={() => setSearchOpen(open => !open)} />
+      <MessageContainer searchOpen={searchOpen} onCloseSearch={() => setSearchOpen(false)} />
+      <MessageBar />
+    </main>
+  );
 }
 
-export default ChatContainer
+export default function ChatContainer() {
+  const key = useAppStore(state => `${state.selectedChatType}:${state.selectedChatData?._id}`);
+  return <Conversation key={key} />;
+}

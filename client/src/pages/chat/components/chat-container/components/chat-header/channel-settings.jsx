@@ -34,8 +34,14 @@ export default function ChannelSettings() {
     setBusy(true);
     try {
       await chatApi.patch(url, { action, ...fields });
-      const { data } = await chatApi.get(url);
-      setDetails(data);
+      if (action === "leave") {
+        const state = useAppStore.getState();
+        if (state.selectedChatData?._id === channelId) state.closeChat();
+        toast.success("You left the channel");
+      } else {
+        const { data } = await chatApi.get(url);
+        setDetails(data);
+      }
       if (action === "invite") setInvite("");
       await Promise.all([useAppStore.getState().getChannels(), useAppStore.getState().getUnread()]);
     } catch (error) {
@@ -51,6 +57,9 @@ export default function ChannelSettings() {
   return <section aria-label="Channel settings" className="max-h-[45vh] overflow-auto border-b border-zinc-700 p-4 text-sm">
     <button disabled={busy} onClick={() => change("mute", { active: !details.muted })}
       className="mb-3 rounded bg-zinc-800 px-2 py-1">{details.muted ? "Unmute channel" : "Mute channel"}</button>
+    {!admin && <button type="button" disabled={busy} className="ml-3 text-red-300" onClick={() => {
+      if (window.confirm("Leave this channel?")) void change("leave");
+    }}>Leave channel</button>}
     <h2 className="mb-2 font-semibold">Members</h2>
     <ul className="space-y-2">
       {details.members.map(member => <li key={member._id} className="flex flex-wrap items-center gap-2">

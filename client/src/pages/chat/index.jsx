@@ -14,7 +14,6 @@ const Chat = () => {
     fileDownloading,
     fileUploadProgress,
     fileDownloadProgress,
-    getContacts,
   } = useAppStore();
   const navigate = useNavigate();
   useEffect(() => {
@@ -25,7 +24,7 @@ const Chat = () => {
   }, [userInfo, navigate]);
    
   return (
-    <div className="flex h-[100vh] text-white overflow-hidden ">
+    <div className={`chat-layout ${selectedChatType ? "chat-layout--open" : ""}`}>
       {fileUploading && <div className="fixed top-0 z-[1000] left-0 h-[100vh] w-[100vw] backdrop-blur-lg flex items-center justify-center ">
         <h5 className="text-5xl animate-pulse"> Uploading file </h5>
         {fileUploadProgress}%
@@ -34,7 +33,7 @@ const Chat = () => {
         <h5 className="text-5xl animate-pulse"> Downloading file </h5>
         {fileDownloadProgress}%
       </div> }
-      <ContactsContainer />
+      <aside className="chat-sidebar"><ContactsContainer /></aside>
       {selectedChatType === undefined ? (
         <EmptyChatConatiner />
       ) : (

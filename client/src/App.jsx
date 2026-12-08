@@ -1,5 +1,5 @@
 import "./App.css";
-import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { Navigate, Route, Routes } from "react-router-dom";
 import Auth from "./pages/auth";
 import Chat from "./pages/chat";
 import Profile from "./pages/profile";
@@ -53,7 +53,6 @@ function App() {
     return <div>Loading...</div>;
   }
   return (
-    <BrowserRouter>
       <Routes>
         <Route
           path="/auth"
@@ -82,7 +81,6 @@ function App() {
 
         <Route path="*" element={<Navigate to="/auth" />} />
       </Routes>
-    </BrowserRouter>
   );
 }
 

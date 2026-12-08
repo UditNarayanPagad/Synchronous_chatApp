@@ -1,6 +1,6 @@
 import { getColor } from "@/lib/utils";
 import { useAppStore } from "@/store";
-import { HOST, LOGOUT_ROUTE } from "@/utils/constants";
+import { LOGOUT_ROUTE } from "@/utils/constants";
 import { Avatar, AvatarImage } from "@radix-ui/react-avatar";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@radix-ui/react-tooltip";
 import { FiEdit2 } from "react-icons/fi";
@@ -23,9 +23,9 @@ const ProfileInfo = () => {
     }
   }
   return (
-    <div className="absolute bottom-0 flex h-14 justify-between items-center px-5 w-full bg-[#2a2b33] ">
-      <div className="flex gap-2 justify-center items-center  ">
-        <div className="relative w-10 h-10">
+    <div className="flex min-h-14 shrink-0 items-center justify-between gap-2 bg-[#262730] px-3 py-2">
+      <div className="flex min-w-0 items-center gap-2">
+        <div className="relative h-10 w-10 shrink-0">
           <Avatar className="h-10 w-10 rounded-full overflow-hidden bg-blue-200/50">
             {userInfo.image  && userInfo.image.path? (
               <AvatarImage
@@ -46,13 +46,13 @@ const ProfileInfo = () => {
             )}
           </Avatar>
         </div>
-        <div className="font-semibold">
+        <div className="truncate text-sm font-semibold">
           {userInfo.firstName && userInfo.lastName
             ? `${userInfo.firstName} ${userInfo.lastName}`
             : ""}
         </div>
       </div>
-      <div className="flex gap-5">
+      <div className="flex shrink-0 gap-3">
         <TooltipProvider>
           <Tooltip>
             <TooltipTrigger onClick={()=> navigate("/profile")}><FiEdit2 className="text-blue-500 text-xl" /></TooltipTrigger>

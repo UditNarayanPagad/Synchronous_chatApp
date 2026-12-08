@@ -1,81 +1,43 @@
-import { getColor } from "@/lib/utils";
-import { useAppStore } from "@/store";
-import { useState } from "react";
-import ChannelSettings from "./channel-settings";
+import { ArrowLeft, Phone, Search, Settings, X } from "lucide-react";
 import { Avatar, AvatarImage } from "@radix-ui/react-avatar";
-import { RiCloseFill } from "react-icons/ri";
+import { useState } from "react";
+import { getColor } from "@/lib/utils";
+import { personName } from "@/lib/notifications";
+import { useAppStore } from "@/store";
+import { useVoiceCall } from "@/features/voice-call";
+import ChannelSettings from "./channel-settings";
 
-const ChatHeader = () => {
+export default function ChatHeader({ searchOpen, onSearch }) {
   const { closeChat, selectedChatType, selectedChatData } = useAppStore();
+  const { start, busy, ready } = useVoiceCall();
   const [settings, setSettings] = useState(false);
-  return (
-    <>
-    <div className="h-[10vh] border-b-[1px] px-10 flex justify-center items-center border-[#606060] ">
-      <div className="flex gap-5 items-center justify-between w-full">
-        {selectedChatType === "contact" ? 
-          <div className="flex gap-3 items-center justify-center">
-          <Avatar className="h-10 w-10 rounded-full overflow-hidden bg-blue-200/50">
-            {selectedChatData.image  && selectedChatData.image.path? (
-              <AvatarImage
-                src={`${selectedChatData.image.path}`}
-                alt="profile"
-                className="w-full h-full object-cover"
-              />
-            ) : (
-              <div
-                className={`h-10 w-10 uppercase text-xl flex justify-center items-center rounded-full ${getColor(
-                  selectedChatData.color
-                )}`}
-              >
-                {selectedChatData.firstName
-                  ? selectedChatData.firstName.split("").shift()
-                  : selectedChatData.email.split("").shift()}
-              </div>
-            )}
-          </Avatar>
-          <div className="flex flex-col justify-center">
-            {selectedChatData.firstName &&
-              selectedChatData.lastName &&
-              `${selectedChatData.firstName} ${selectedChatData.lastName}`}
-            <span className="text-xs text-zinc-300">
-              {selectedChatData.email}
-            </span>{" "}
-          </div>
-        </div>
-         : <div className="flex gap-3 items-center justify-center">
-        <Avatar className="h-10 w-10 rounded-full overflow-hidden bg-blue-200/50">
-          {selectedChatData
-            && (
-            <div
-              className={`h-10 w-10 uppercase text-xl flex justify-center items-center rounded-full ${getColor( 1
-              )}`}
-            >
-              {selectedChatData.name && selectedChatData.name.split("").shift()}
-            </div>
-          )}
-        </Avatar>
-        <div className="flex flex-col justify-center">
-          {selectedChatData.name && `${selectedChatData.name}`}
-          {" "}
-        </div>
-      </div>}
-
-
-        <div className="flex gap-5 justify-center items-center">
-          {selectedChatType === "channel" && <button type="button" className="text-sm text-purple-200"
-            aria-expanded={settings} onClick={() => setSettings(open => !open)}>Channel settings</button>}
-          <button aria-label="Close conversation"
-            className="text-neutral-500 focus:outline-none focus:border-none hover:text-white transition-all duration-300"
-            onClick={closeChat}
-          >
-            <RiCloseFill className="text-2xl" />
-          </button>
-        </div>
+  const channel = selectedChatType === "channel";
+  const name = channel ? selectedChatData.name : personName(selectedChatData);
+  const subtitle = channel ? "Channel" : selectedChatData.firstName ? selectedChatData.email : "Direct message";
+  return <>
+    <header className="flex min-h-16 min-w-0 shrink-0 items-center gap-2 border-b border-white/10 bg-[#22232d] px-2 md:px-4">
+      <button type="button" className="chat-icon chat-back" aria-label="Back to chats" onClick={closeChat}><ArrowLeft size={21} /></button>
+      <Avatar className="grid h-9 w-9 shrink-0 place-items-center overflow-hidden rounded-full bg-violet-900">
+        {selectedChatData.image?.path ?
+          <AvatarImage src={selectedChatData.image.path} alt="" className="h-full w-full object-cover" /> :
+          <span className={`grid h-full w-full place-items-center rounded-full uppercase ${getColor(channel ? 1 : selectedChatData.color)}`}>
+            {name?.[0]}
+          </span>}
+      </Avatar>
+      <div className="min-w-0 flex-1">
+        <h1 className="truncate text-sm font-semibold sm:text-base">{name}</h1>
+        <p className="truncate text-xs text-zinc-400">{subtitle}</p>
       </div>
-    </div>
-    {settings && selectedChatType === "channel" && <ChannelSettings />}
-    </>
-  );
-};
-
-export default ChatHeader;
+      {channel ?
+        <button type="button" className="chat-icon" aria-label="Channel settings" title="Channel settings"
+          aria-expanded={settings} onClick={() => setSettings(open => !open)}><Settings size={19} /></button> :
+        <button type="button" className="chat-icon" aria-label="Start voice call" title="Start voice call"
+          disabled={!ready || busy} onClick={() => start(selectedChatData)}><Phone size={19} /></button>}
+      <button type="button" className="chat-icon" aria-label={searchOpen ? "Hide conversation search" : "Search conversation"}
+        title="Search conversation" aria-expanded={searchOpen} onClick={onSearch}><Search size={20} /></button>
+      <button type="button" className="chat-icon !hidden md:!inline-grid" aria-label="Close conversation"
+        title="Close conversation" onClick={closeChat}><X size={20} /></button>
+    </header>
+    {settings && channel && <ChannelSettings />}
+  </>;
+}

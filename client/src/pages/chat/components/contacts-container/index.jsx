@@ -3,6 +3,7 @@ import NewDm from "./components/new-dm";
 import ProfileInfo from "./components/profile-info";
 import { useAppStore } from "@/store";
 import ContactList from "@/components/ui/contact-list";
+import NotificationControl from "./components/notification-control";
 import CreateChannel from "./components/create-channel";
 
 const ContactsContainer = () => {
@@ -13,27 +14,26 @@ const ContactsContainer = () => {
   }, [getContacts, getChannels, getUnread]);
 
   return (
-    <div className="relative md:w-[35vw] lg:w-[30vw] xl:w-[20vw] bg-[#1b1c24] border-r-2 border-[#454143cc] w-full ">
-      <Logo />
-      <div className="my-5">
-        <div className="flex items-center justify-between pr-10 mb-2">
-          <Title text="Direct Messages" />
-          <NewDm />
-        </div>
-        <div className="max-h-[38vh] overflow-y-auto [&::-webkit-scrollbar]:w-1 [&::-webkit-scrollbar-track]:bg-gray-800 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-gray-600 ">
-          <ContactList contacts={directMesagesContacts} />
-        </div>
+    <div className="flex h-full min-h-0 min-w-0 flex-col bg-[#1b1c24]">
+      <div className="flex shrink-0 items-center justify-between gap-1 border-b border-white/10 px-4">
+        <Logo />
+        <NotificationControl />
       </div>
-      <div className="my-5">
-        <div className="flex items-center justify-between pr-10 mb-2">
-          <Title text="Channels" />
-          <CreateChannel />
-        </div>
-        <div
-          className="max-h-[38vh] overflow-y-auto scrollbar-hidden [&::-webkit-scrollbar]:w-1 [&::-webkit-scrollbar-track]:bg-gray-800 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-gray-600"
-        >
-          <ContactList contacts={channels} ischannel={true} />
-        </div>
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain py-4">
+        <section aria-label="Direct messages" className="mb-6">
+          <div className="mb-2 flex items-center justify-between px-4">
+            <Title text="Direct Messages" />
+            <NewDm />
+          </div>
+          <ContactList contacts={directMesagesContacts} />
+        </section>
+        <section aria-label="Channels">
+          <div className="mb-2 flex items-center justify-between px-4">
+            <Title text="Channels" />
+            <CreateChannel />
+          </div>
+          <ContactList contacts={channels} ischannel />
+        </section>
       </div>
       <ProfileInfo />
     </div>
@@ -44,10 +44,10 @@ export default ContactsContainer;
 
 const Logo = () => {
   return (
-    <div className="flex p-5  justify-start items-center gap-2">
+    <div className="flex min-w-0 items-center gap-1 py-4">
       <svg
         id="logo-38"
-        width="78"
+        width="42"
         height="28"
         viewBox="0 0 78 32"
         fill="none"
@@ -70,14 +70,14 @@ const Logo = () => {
           fill="#a16ee8"
         ></path>{" "}
       </svg>
-      <span className="text-2xl lg:text-3xl font-semibold ">Syncronus</span>
+      <span className="truncate text-lg font-semibold">Syncronus</span>
     </div>
   );
 };
 
 const Title = ({ text }) => {
   return (
-    <h6 className="uppercase tracking-widest text-neutral-300 pl-10 text-opacity-90 font-light text-sm">
+    <h6 className="uppercase tracking-widest text-neutral-300 text-opacity-90 font-medium text-xs">
       {text}
     </h6>
   );

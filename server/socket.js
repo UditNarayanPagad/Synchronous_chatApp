@@ -1,6 +1,7 @@
 import { Server } from "socket.io";
 import jwt from "jsonwebtoken";
 import cookieParser from "cookie-parser";
+import { attachCalls } from "./calls.js";
 import { notify, saveMessage, validId } from "./chat.js";
 
 export default function setupSocket(server) {
@@ -48,5 +49,6 @@ export default function setupSocket(server) {
     }
   });
 
+  attachCalls(io);
   return io;
 }

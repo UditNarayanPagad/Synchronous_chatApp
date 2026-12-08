@@ -94,7 +94,7 @@ export default function MessageBar() {
   }
 
   return (
-    <div className="bg-[#262626] px-4 py-3 md:px-8">
+    <div className="shrink-0 bg-[#262626] px-3 pt-2 pb-[max(.5rem,env(safe-area-inset-bottom))] md:px-5">
       {Object.values(pending).filter(item => item.key === key).map(item => (
         <div key={item.payload.clientId} className="flex items-center gap-2 text-sm text-zinc-300">
           <span className="truncate">{item.label}</span>
@@ -120,8 +120,8 @@ export default function MessageBar() {
           <div ref={emojiRef} className="relative">
             <button type="button" aria-label="Choose an emoji"
               onClick={() => setEmojiPickerOpen(open => !open)}><MdEmojiEmotions /></button>
-            <div className="absolute bottom-8 right-0 z-20">
-              <EmojiPicker theme="dark" open={emojiPickerOpen} autoFocusSearch={false}
+            <div className="absolute bottom-8 right-0 z-20 max-w-[calc(100vw-4.5rem)] overflow-hidden">
+              <EmojiPicker theme="dark" width="min(320px, calc(100vw - 6rem))" open={emojiPickerOpen} autoFocusSearch={false}
                 onEmojiClick={emoji => setMessage(text => (text + emoji.emoji).slice(0, 10000))} />
             </div>
           </div>

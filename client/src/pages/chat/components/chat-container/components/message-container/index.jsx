@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Search, X } from "lucide-react";
 import { toast } from "sonner";
 import moment from "moment";
 import { useAppStore } from "@/store";
@@ -28,7 +29,7 @@ function mentionParts(content, user) {
   );
 }
 
-export default function MessageContainer() {
+export default function MessageContainer({ searchOpen, onCloseSearch }) {
   const {
     selectedChatData, selectedChatType: type, userInfo, selectedChatMessages: messages,
     setSelectedChatMessages, setFileDownloading, setFileDownloadProgress,
@@ -39,7 +40,7 @@ export default function MessageContainer() {
   const canPin = channel && [...channel.admin, ...(channel.moderators ?? [])].includes(userInfo.id);
   const socket = useSocket();
   const panel = useRef();
-  const bottom = useRef();
+  const searchInput = useRef();
   const request = useRef({ generation: 0 });
   const lastRead = useRef(null);
   const following = useRef(true);
@@ -65,7 +66,9 @@ export default function MessageContainer() {
     setLoadError(false);
     try {
       const { data } = await getHistory(type, id, { before, around });
-      if (version !== request.current.generation) return;
+      const selected = useAppStore.getState();
+      if (version !== request.current.generation || selected.selectedChatType !== type ||
+          selected.selectedChatData?._id !== id) return;
       const current = useAppStore.getState().selectedChatMessages;
       setSelectedChatMessages(before || !around ? mergeMessages(current, data.messages) : data.messages);
       setNext(data.next);
@@ -77,7 +80,12 @@ export default function MessageContainer() {
       }
       if (around) {
         setJumped(around);
-        requestAnimationFrame(() => document.getElementById(`message-${around}`)?.scrollIntoView({ block: "center" }));
+        requestAnimationFrame(() => {
+          const target = document.getElementById(`message-${around}`);
+          if (target && scroll?.contains(target)) {
+            scroll.scrollTop += target.getBoundingClientRect().top - scroll.getBoundingClientRect().top - scroll.clientHeight / 3;
+          }
+        });
       }
     } catch {
       if (version === request.current.generation) setLoadError(true);
@@ -110,8 +118,13 @@ export default function MessageContainer() {
   const newest = messages.at(-1)?._id;
   useEffect(() => {
     if (loading || jumped || !following.current) return;
-    bottom.current?.scrollIntoView({ block: "end" });
+    if (panel.current) panel.current.scrollTop = panel.current.scrollHeight;
   }, [loading, newest, jumped]);
+
+  useEffect(() => {
+    if (searchOpen) searchInput.current?.focus();
+    else setResults(null);
+  }, [searchOpen]);
 
   const [atBottom, setAtBottom] = useState(true);
   useEffect(() => {
@@ -185,7 +198,7 @@ export default function MessageContainer() {
       {image && url && <button type="button" onClick={() => setPreview(message)} aria-label="View image">
         <img className="max-h-52 rounded object-contain" src={url} alt={message.filename ?? "Attachment"} loading="lazy" />
       </button>}
-      <button type="button" className="block max-w-full break-all text-left underline"
+      <button type="button" className="block max-w-full [overflow-wrap:anywhere] text-left underline"
         onClick={() => download(message)}>Download {message.filename || "attachment"}</button>
     </div>;
   }
@@ -195,7 +208,7 @@ export default function MessageContainer() {
     const pinned = channel?.pinned?.includes(message._id);
     const reply = message.replyTo;
     return <article id={`message-${message._id}`} className={`my-2 flex ${own ? "justify-end" : "justify-start"}`}>
-      <div className={`max-w-[88%] rounded-xl px-3 py-2 md:max-w-[70%] ${own ? "bg-purple-900" : "bg-zinc-800"} ${jumped === message._id ? "ring-2 ring-purple-300" : ""}`}>
+      <div className={`min-w-0 max-w-[92%] rounded-xl px-3 py-2 sm:max-w-[78%] lg:max-w-[min(70%,46rem)] ${own ? "bg-purple-900" : "bg-zinc-800"} ${jumped === message._id ? "ring-2 ring-purple-300" : ""}`}>
         {!own && type === "channel" && <div className="mb-1 text-xs font-semibold text-purple-200">
           {message.sender?.firstName || message.sender?.email || "Former member"}
         </div>}
@@ -212,7 +225,7 @@ export default function MessageContainer() {
               onChange={event => setDraft(event.target.value)} maxLength={10000} required />
             <button>Save</button><button type="button" onClick={() => setEditing(null)}>Cancel</button>
           </form> : message.messageType === "file" ? renderFile(message) :
-            <p className="whitespace-pre-wrap break-words">{mentionParts(message.content ?? "", userInfo)}</p>}
+            <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{mentionParts(message.content ?? "", userInfo)}</p>}
         <div className="mt-1 flex flex-wrap gap-2 text-xs text-zinc-300">
           <span>{moment(message.timeStamp).format("LT")}{message.editedAt && !message.deletedAt ? " · edited" : ""}</span>
           {own && !message.deletedAt && <span>Sent</span>}
@@ -264,20 +277,21 @@ export default function MessageContainer() {
     void load();
   }
 
-  return <section className="flex min-h-0 flex-1 flex-col">
-    <form className="flex gap-2 border-b border-zinc-700 p-2 md:px-8" onSubmit={search}>
-      <input type="search" aria-label="Search messages" placeholder="Search this conversation"
-        className="min-w-0 flex-1 rounded bg-zinc-800 px-2" value={query} maxLength={120}
+  return <section className="flex min-h-0 min-w-0 flex-1 flex-col">
+    {searchOpen && <form className="chat-enter flex shrink-0 items-center gap-2 border-b border-zinc-700 px-3 py-1 md:px-5"
+      onSubmit={search} onKeyDown={event => { if (event.key === "Escape") onCloseSearch(); }}>
+      <input ref={searchInput} type="search" aria-label="Search messages" placeholder="Search this conversation"
+        className="min-w-0 flex-1 rounded-lg bg-zinc-800 px-3 py-2 text-sm" value={query} maxLength={120}
         onChange={event => setQuery(event.target.value)} />
-      <button className="text-purple-200">Search</button>
-      {results && <button type="button" onClick={() => setResults(null)}>Close results</button>}
-    </form>
+      <button type="submit" aria-label="Search" className="chat-icon"><Search size={18} /></button>
+      <button type="button" aria-label="Close search" className="chat-icon" onClick={onCloseSearch}><X size={18} /></button>
+    </form>}
     {Boolean(channel?.pinned?.length) && <details className="border-b border-zinc-700 px-4 py-1 text-sm">
       <summary>Pinned messages ({channel.pinned.length})</summary>
       {channel.pinned.map((message, index) => <button key={message} className="mr-3 text-purple-300"
         onClick={() => jump(message)}>Open pin {index + 1}</button>)}
     </details>}
-    {results && <div className="max-h-48 overflow-auto border-b border-zinc-700 px-4 py-2">
+    {searchOpen && results && <div className="max-h-48 overflow-auto border-b border-zinc-700 px-4 py-2">
       {results.length === 0 && <p>No matching messages</p>}
       {results.map(message => <button key={message._id} onClick={() => jump(message._id)}
         className="block max-w-full truncate py-1 text-left text-sm text-purple-200">
@@ -286,7 +300,7 @@ export default function MessageContainer() {
       {nextResult && <button type="button" onClick={event => search(event, true)}>More results</button>}
     </div>}
     {jumped && <button type="button" className="py-1 text-purple-200" onClick={latest}>Back to latest messages</button>}
-    <div ref={panel} className="min-h-0 flex-1 overflow-y-auto px-4 md:px-8" onScroll={event => {
+    <div ref={panel} className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-3 md:px-6" onScroll={event => {
       const node = event.currentTarget;
       if (!loading && next && node.scrollTop < 20 && !following.current) void load({ before: next });
       following.current = node.scrollHeight - node.scrollTop - node.clientHeight < 40;
@@ -306,7 +320,6 @@ export default function MessageContainer() {
           <p className="my-3 border-t border-purple-300 pt-1 text-center text-xs text-purple-200">New messages</p>}
         {renderMessage(message)}
       </div>)}
-      <div ref={bottom} />
     </div>
     {preview && <div role="dialog" aria-label="Attachment preview" className="fixed inset-0 z-50 grid place-content-center gap-3 bg-black/90 p-4">
       <img className="max-h-[78vh] max-w-full object-contain" src={attachmentUrl(preview, true)} alt={preview.filename || "Attachment"} />

@@ -1,4 +1,5 @@
-import { StrictMode } from 'react'
+import { BrowserRouter } from 'react-router-dom'
+import { VoiceCallProvider } from './features/voice-call.jsx'
 import { createRoot } from 'react-dom/client'
 import App from './App.jsx'
 import './index.css'
@@ -6,12 +7,12 @@ import { Toaster } from 'sonner'
 import { SocketProvider } from './context/SocketContext.jsx'
 
 createRoot(document.getElementById('root')).render(
-  // <StrictMode>
-    <>
+  <BrowserRouter>
     <SocketProvider>
-    <App />
-    <Toaster closeButton/>
+      <VoiceCallProvider>
+        <App />
+        <Toaster closeButton />
+      </VoiceCallProvider>
     </SocketProvider>
-    </>
-  // </StrictMode>
+  </BrowserRouter>
 )
