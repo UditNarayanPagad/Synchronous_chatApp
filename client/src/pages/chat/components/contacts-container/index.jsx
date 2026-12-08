@@ -1,4 +1,5 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
+import CallHistory from "./components/call-history";
 import NewDm from "./components/new-dm";
 import ProfileInfo from "./components/profile-info";
 import { useAppStore } from "@/store";
@@ -7,6 +8,7 @@ import NotificationControl from "./components/notification-control";
 import CreateChannel from "./components/create-channel";
 
 const ContactsContainer = () => {
+  const [view, setView] = useState("chats");
   const { directMesagesContacts, getContacts, channels, getChannels, getUnread } = useAppStore();
 
   useEffect(() => {
@@ -19,7 +21,13 @@ const ContactsContainer = () => {
         <Logo />
         <NotificationControl />
       </div>
+      <nav aria-label="Sidebar" className="flex shrink-0 gap-1 border-b border-white/10 px-2 py-2">
+        {["chats", "calls"].map(tab => <button type="button" key={tab} aria-pressed={view === tab}
+          className={`flex-1 rounded-md px-2 py-1.5 text-sm capitalize ${view === tab ? "bg-violet-900 text-white" : "text-zinc-300 hover:bg-white/10"}`}
+          onClick={() => setView(tab)}>{tab}</button>)}
+      </nav>
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain py-4">
+        {view === "calls" ? <CallHistory /> : <>
         <section aria-label="Direct messages" className="mb-6">
           <div className="mb-2 flex items-center justify-between px-4">
             <Title text="Direct Messages" />
@@ -34,6 +42,7 @@ const ContactsContainer = () => {
           </div>
           <ContactList contacts={channels} ischannel />
         </section>
+        </>}
       </div>
       <ProfileInfo />
     </div>

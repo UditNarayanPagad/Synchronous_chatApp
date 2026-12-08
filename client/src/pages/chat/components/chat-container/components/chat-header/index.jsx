@@ -1,4 +1,4 @@
-import { ArrowLeft, Phone, Search, Settings, X } from "lucide-react";
+import { ArrowLeft, Phone, Search, Settings, Video, X } from "lucide-react";
 import { Avatar, AvatarImage } from "@radix-ui/react-avatar";
 import { useState } from "react";
 import { getColor } from "@/lib/utils";
@@ -31,8 +31,10 @@ export default function ChatHeader({ searchOpen, onSearch }) {
       {channel ?
         <button type="button" className="chat-icon" aria-label="Channel settings" title="Channel settings"
           aria-expanded={settings} onClick={() => setSettings(open => !open)}><Settings size={19} /></button> :
-        <button type="button" className="chat-icon" aria-label="Start voice call" title="Start voice call"
-          disabled={!ready || busy} onClick={() => start(selectedChatData)}><Phone size={19} /></button>}
+        <><button type="button" className="chat-icon" aria-label="Start voice call" title="Start voice call"
+          disabled={!ready || busy} onClick={() => start(selectedChatData)}><Phone size={19} /></button>
+        <button type="button" className="chat-icon" aria-label="Start video call" title="Start video call"
+          disabled={!ready || busy} onClick={() => start(selectedChatData, "video")}><Video size={19} /></button></>}
       <button type="button" className="chat-icon" aria-label={searchOpen ? "Hide conversation search" : "Search conversation"}
         title="Search conversation" aria-expanded={searchOpen} onClick={onSearch}><Search size={20} /></button>
       <button type="button" className="chat-icon !hidden md:!inline-grid" aria-label="Close conversation"

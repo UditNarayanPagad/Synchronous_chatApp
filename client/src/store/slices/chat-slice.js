@@ -9,6 +9,8 @@ export const createChatSlice = (set, get) => ({
   channels: [],
   unread: {},
   pending: {},
+  readThrough: {},
+  deliveries: {},
   reply: null,
   fileUploading: false,
   fileDownloading: false,
@@ -26,7 +28,7 @@ export const createChatSlice = (set, get) => ({
   setSelectedChatType: (selectedChatType) => set({ selectedChatType, reply: null }),
   setSelectedChatData: (selectedChatData) => set(state => ({
     selectedChatData, reply: null,
-    ...(state.selectedChatData?._id !== selectedChatData?._id ? { selectedChatMessages: [] } : {}),
+    ...(state.selectedChatData?._id !== selectedChatData?._id ? { selectedChatMessages: [], deliveries: {} } : {}),
   })),
   setDirectMesagesContacts: (directMesagesContacts) => set({ directMesagesContacts }),
   setReply: (reply) => set({ reply }),
@@ -52,6 +54,18 @@ export const createChatSlice = (set, get) => ({
     const { data } = await chatApi.get("/api/messages/unread");
     set({ unread: data.unread });
   },
+  setReadThrough: (peer, cursor) => set(state => {
+    if (!cursor) return {};
+    const previous = state.readThrough[peer];
+    if (previous && (previous.at > cursor.at || previous.at === cursor.at && previous.id >= cursor.id)) return {};
+    return { readThrough: { ...state.readThrough, [peer]: cursor } };
+  }),
+  setDelivered: ({ peer, ids, deliveredAt }) => set(state => {
+    if (state.selectedChatType !== "contact" || state.selectedChatData?._id !== peer) return {};
+    const deliveries = { ...state.deliveries };
+    for (const id of ids) deliveries[id] = deliveredAt;
+    return { deliveries };
+  }),
   putPending: (item) => set(state => ({ pending: { ...state.pending, [item.payload.clientId]: item } })),
   clearPending: (id) => set(state => {
     const pending = { ...state.pending };
@@ -77,6 +91,6 @@ export const createChatSlice = (set, get) => ({
   }),
   clearChatSession: () => set({
     selectedChatType: undefined, selectedChatData: undefined, selectedChatMessages: [],
-    channels: [], directMesagesContacts: [], unread: {}, pending: {}, reply: null,
+    channels: [], directMesagesContacts: [], unread: {}, pending: {}, readThrough: {}, deliveries: {}, reply: null,
   }),
 });

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Search, X } from "lucide-react";
+import { Check, CheckCheck, ChevronDown, ChevronUp, Copy, Download, FileText, Reply, Search, X } from "lucide-react";
 import { toast } from "sonner";
 import moment from "moment";
 import { useAppStore } from "@/store";
@@ -29,11 +29,53 @@ function mentionParts(content, user) {
   );
 }
 
+async function copyText(content) {
+  try {
+    await navigator.clipboard.writeText(content);
+  } catch {
+    const active = document.activeElement;
+    const input = document.createElement("textarea");
+    input.value = content;
+    input.readOnly = true;
+    input.style.cssText = "position:fixed;left:0;top:0;opacity:0;pointer-events:none";
+    document.body.appendChild(input);
+    try {
+      input.select();
+      if (!document.execCommand("copy")) throw new Error("Copy unavailable");
+    } finally {
+      input.remove();
+      active?.focus({ preventScroll: true });
+    }
+  }
+}
+
+function MessageText({ content, user, openByDefault, messageId }) {
+  const [expanded, setExpanded] = useState(openByDefault);
+  const lines = content.split("\n", 8);
+  const firstLines = lines.slice(0, 7).join("\n");
+  const characters = Array.from(firstLines);
+  const truncated = lines.length > 7 || characters.length > 500;
+  const excerpt = truncated ? `${characters.slice(0, 500).join("").trimEnd()}…` : content;
+  const textId = `message-text-${messageId}`;
+  const ToggleIcon = expanded ? ChevronUp : ChevronDown;
+
+  return <>
+    <p id={textId} className="whitespace-pre-wrap text-[0.9375rem] leading-relaxed [overflow-wrap:anywhere]">
+      {mentionParts(expanded ? content : excerpt, user)}
+    </p>
+    {truncated && <button type="button" aria-expanded={expanded} aria-controls={textId}
+      className="mt-1 inline-flex min-h-7 items-center gap-1 rounded text-sm font-semibold text-violet-200 hover:text-white focus-visible:outline focus-visible:outline-violet-300"
+      onClick={() => setExpanded(value => !value)}>
+      <ToggleIcon size={15} aria-hidden="true" />{expanded ? "Read less" : "Read more"}
+    </button>}
+  </>;
+}
+
 export default function MessageContainer({ searchOpen, onCloseSearch }) {
   const {
     selectedChatData, selectedChatType: type, userInfo, selectedChatMessages: messages,
     setSelectedChatMessages, setFileDownloading, setFileDownloadProgress,
-    setReply, receiveMessage, channels,
+    setReply, receiveMessage, channels, readThrough, deliveries,
   } = useAppStore();
   const id = selectedChatData._id;
   const channel = channels.find(item => item._id === id);
@@ -69,7 +111,8 @@ export default function MessageContainer({ searchOpen, onCloseSearch }) {
       const selected = useAppStore.getState();
       if (version !== request.current.generation || selected.selectedChatType !== type ||
           selected.selectedChatData?._id !== id) return;
-      const current = useAppStore.getState().selectedChatMessages;
+      const current = selected.selectedChatMessages;
+      if (type === "contact") selected.setReadThrough(id, data.readThrough);
       setSelectedChatMessages(before || !around ? mergeMessages(current, data.messages) : data.messages);
       setNext(data.next);
       if (!before && !around && data.firstUnread) setFirstUnread(previous => previous ?? data.firstUnread);
@@ -198,17 +241,27 @@ export default function MessageContainer({ searchOpen, onCloseSearch }) {
       {image && url && <button type="button" onClick={() => setPreview(message)} aria-label="View image">
         <img className="max-h-52 rounded object-contain" src={url} alt={message.filename ?? "Attachment"} loading="lazy" />
       </button>}
-      <button type="button" className="block max-w-full [overflow-wrap:anywhere] text-left underline"
-        onClick={() => download(message)}>Download {message.filename || "attachment"}</button>
+      <button type="button" aria-label={`Download ${message.filename || "attachment"}`}
+        className="flex w-full min-w-0 items-center gap-2 rounded-lg bg-black/20 px-2.5 py-2 text-left text-sm transition-colors hover:bg-black/35"
+        onClick={() => download(message)}>
+        <FileText size={17} className="shrink-0 text-violet-200" aria-hidden="true" />
+        <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{message.filename || "Attachment"}</span>
+        <Download size={16} className="shrink-0 text-violet-200" aria-hidden="true" />
+      </button>
     </div>;
   }
 
   function renderMessage(message) {
     const own = idOf(message.sender) === userInfo.id;
+    const cursor = type === "contact" && readThrough[id];
+    const seen = cursor && (message.timeStamp < cursor.at ||
+      message.timeStamp === cursor.at && message._id <= cursor.id);
+    const delivered = seen || message.deliveredAt || deliveries[message._id];
+    const receipt = seen ? "Read" : delivered ? "Delivered" : "Sent";
     const pinned = channel?.pinned?.includes(message._id);
     const reply = message.replyTo;
-    return <article id={`message-${message._id}`} className={`my-2 flex ${own ? "justify-end" : "justify-start"}`}>
-      <div className={`min-w-0 max-w-[92%] rounded-xl px-3 py-2 sm:max-w-[78%] lg:max-w-[min(70%,46rem)] ${own ? "bg-purple-900" : "bg-zinc-800"} ${jumped === message._id ? "ring-2 ring-purple-300" : ""}`}>
+    return <article id={`message-${message._id}`} className={`my-2.5 flex ${own ? "justify-end" : "justify-start"}`}>
+      <div className={`min-w-0 max-w-[92%] rounded-2xl border border-white/10 px-3.5 py-2 sm:max-w-[78%] lg:max-w-[min(70%,46rem)] ${own ? "rounded-br-md bg-[#38265b]" : "rounded-bl-md bg-[#282932]"} ${jumped === message._id ? "ring-2 ring-purple-300" : ""}`}>
         {!own && type === "channel" && <div className="mb-1 text-xs font-semibold text-purple-200">
           {message.sender?.firstName || message.sender?.email || "Former member"}
         </div>}
@@ -225,12 +278,29 @@ export default function MessageContainer({ searchOpen, onCloseSearch }) {
               onChange={event => setDraft(event.target.value)} maxLength={10000} required />
             <button>Save</button><button type="button" onClick={() => setEditing(null)}>Cancel</button>
           </form> : message.messageType === "file" ? renderFile(message) :
-            <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{mentionParts(message.content ?? "", userInfo)}</p>}
-        <div className="mt-1 flex flex-wrap gap-2 text-xs text-zinc-300">
-          <span>{moment(message.timeStamp).format("LT")}{message.editedAt && !message.deletedAt ? " · edited" : ""}</span>
-          {own && !message.deletedAt && <span>Sent</span>}
+            <MessageText key={`${message._id}:${jumped === message._id}`} messageId={message._id}
+              content={message.content ?? ""} user={userInfo} openByDefault={jumped === message._id} />}
+        <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-zinc-300">
+          <time dateTime={message.timeStamp} className="whitespace-nowrap tabular-nums text-zinc-400">
+            {moment(message.timeStamp).format("LT")}{message.editedAt && !message.deletedAt ? " · edited" : ""}
+          </time>
+          {own && !message.deletedAt && <span role="img" aria-label={receipt} title={receipt}
+            className={seen ? "text-sky-300" : "text-zinc-300"}>
+            {delivered ? <CheckCheck size={16} /> : <Check size={16} />}
+          </span>}
           {!message.deletedAt && <>
-            <button onClick={() => setReply(message)}>Reply</button>
+            <button type="button" aria-label="Reply" title="Reply" className="message-action" onClick={() => setReply(message)}>
+              <Reply size={15} aria-hidden="true" />
+            </button>
+            {message.messageType === "text" && message.content && <button type="button" aria-label="Copy message" title="Copy message"
+              className="message-action" onClick={async () => {
+                try {
+                  await copyText(message.content);
+                  toast.success("Message copied");
+                } catch {
+                  toast.error("Could not copy the message");
+                }
+              }}><Copy size={15} aria-hidden="true" /></button>}
             {own && message.messageType === "text" && <button onClick={() => {
               setEditing(message._id);
               setDraft(message.content);
@@ -315,7 +385,7 @@ export default function MessageContainer({ searchOpen, onCloseSearch }) {
         <p className="my-3 text-center text-xs text-purple-200">Earlier unread messages are in the previous pages</p>}
       {messages.map((message, index) => <div key={message._id}>
         {(!index || !moment(message.timeStamp).isSame(messages[index - 1].timeStamp, "day")) &&
-          <p className="my-3 text-center text-xs text-zinc-400">{moment(message.timeStamp).format("LL")}</p>}
+          <p className="mx-auto my-3 w-fit rounded-full border border-white/10 bg-[#23242d] px-3 py-1 text-center text-xs text-zinc-300">{moment(message.timeStamp).format("LL")}</p>}
         {!jumped && firstUnread === message._id &&
           <p className="my-3 border-t border-purple-300 pt-1 text-center text-xs text-purple-200">New messages</p>}
         {renderMessage(message)}

@@ -2,7 +2,8 @@ import { Server } from "socket.io";
 import jwt from "jsonwebtoken";
 import cookieParser from "cookie-parser";
 import { attachCalls } from "./calls.js";
-import { notify, saveMessage, validId } from "./chat.js";
+import Message from "./models/MessagesModel.js";
+import { deliverMessages, notify, saveMessage, validId } from "./chat.js";
 
 export default function setupSocket(server) {
   const io = new Server(server, {
@@ -34,6 +35,31 @@ export default function setupSocket(server) {
   io.on("connection", (socket) => {
     const user = socket.data.userId;
     socket.join(`user:${user}`);
+    async function syncDeliveries() {
+      const pending = await Message.find({ recipient: user, deliveredAt: null, deletedAt: null })
+        .sort({ _id: -1 }).limit(100).select("_id");
+      if (pending.length) socket.emit("chat:pending-delivery", pending.map(message => message.id));
+    }
+
+    socket.on("chat:received", async payload => {
+      const batch = Array.isArray(payload);
+      const ids = batch ? payload : [payload];
+      if (!ids.length || ids.length > 100 || !ids.every(validId)) return;
+      try {
+        const messages = await Message.find({ _id: { $in: ids }, recipient: user, deliveredAt: null }).select("sender");
+        const bySender = new Map();
+        for (const message of messages) {
+          const sender = message.sender.toString();
+          if (!bySender.has(sender)) bySender.set(sender, []);
+          bySender.get(sender).push(message._id);
+        }
+        await Promise.all([...bySender].map(([sender, pending]) => deliverMessages(io, user, sender, pending)));
+        if (batch && ids.length === 100) await syncDeliveries();
+      } catch (error) {
+        console.error("Could not record message delivery:", error.message);
+      }
+    });
+    syncDeliveries().catch(error => console.error("Could not sync deliveries:", error.message));
     for (const [event, type] of [["sendMessage", "contact"], ["sendChannelMessage", "channel"]]) {
       socket.on(event, async (payload, ack) => {
         if (typeof ack !== "function") return;

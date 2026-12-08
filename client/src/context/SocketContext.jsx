@@ -32,6 +32,7 @@ export const SocketProvider = ({ children }) => {
       state.receiveMessage(message);
       refreshUnread();
       if (idOf(message.sender) === user) return;
+      if (!message.channelId) connection.emit("chat:received", message._id);
       const key = messageKey(message, user);
       if (state.unread[key]?.muted) return;
       if (!document.hidden && key === chatKey(state.selectedChatType, state.selectedChatData?._id)) return;
@@ -57,6 +58,9 @@ export const SocketProvider = ({ children }) => {
         },
       });
     });
+    connection.on("chat:pending-delivery", ids => connection.emit("chat:received", ids));
+    connection.on("chat:delivered", receipt => useAppStore.getState().setDelivered(receipt));
+    connection.on("chat:read", ({ peer, ...cursor }) => useAppStore.getState().setReadThrough(peer, cursor));
     connection.on("chat:update", message => {
       useAppStore.getState().receiveMessage(message, true);
       refreshUnread();

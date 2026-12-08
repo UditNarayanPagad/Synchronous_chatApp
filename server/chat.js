@@ -76,6 +76,19 @@ export function dateBoundary(message, direction) {
   ] };
 }
 
+export async function deliverMessages(io, recipient, sender, ids) {
+  if (!ids.length) return undefined;
+  const deliveredAt = new Date();
+  const result = await Message.updateMany(
+    { _id: { $in: ids }, sender, recipient, deliveredAt: null },
+    { $set: { deliveredAt } },
+  );
+  if (result.modifiedCount) {
+    notify(io, [sender], "chat:delivered", { peer: recipient, ids, deliveredAt });
+  }
+  return result.modifiedCount ? deliveredAt : undefined;
+}
+
 export async function history(user, type, id, { before, around, q } = {}) {
   const chat = await conversation(user, type, id);
   const state = await ChatState.findOne({ user, conversation: chat.key });
@@ -104,7 +117,9 @@ export async function history(user, type, id, { before, around, q } = {}) {
     $and: [chat.filter, unreadFilter, ...(state?.lastReadAt ?
       [dateBoundary({ timeStamp: state.lastReadAt, _id: state.lastRead }, "$gt")] : [])],
   }).sort({ timeStamp: 1, _id: 1 }).select("_id");
-  return { messages: messages.slice(0, limit).reverse(), next, firstUnread: unread?._id };
+  const peer = type === "contact" && await ChatState.findOne({ user: id, conversation: `contact:${user}` });
+  const readThrough = peer?.lastReadAt ? { id: peer.lastRead, at: peer.lastReadAt } : null;
+  return { messages: messages.slice(0, limit).reverse(), next, firstUnread: unread?._id, readThrough };
 }
 
 export async function saveMessage(user, type, payload) {

@@ -1,3 +1,4 @@
+import CallRecord from "./models/CallRecord.js";
 import User from "./models/Usermodel.js";
 import { idOf, profile, validId } from "./chat.js";
 
@@ -19,12 +20,25 @@ export function attachCalls(io) {
   const iceServers = readIceServers();
   const userRoom = user => `user:${user}`;
 
-  function end(call, reason) {
+  async function record(call, outcome) {
+    try {
+      await CallRecord.create({
+        caller: call.caller, recipient: call.recipient, mode: call.mode,
+        startedAt: call.startedAt, connectedAt: call.connectedAt, endedAt: new Date(), outcome,
+      });
+      io.to([userRoom(call.caller), userRoom(call.recipient)]).emit("call:history");
+    } catch (error) {
+      console.error("Could not record call:", error.message);
+    }
+  }
+
+  function end(call, reason, outcome) {
     clearTimeout(call.ringTimer);
     calls.delete(call.id);
     busy.delete(call.caller);
     busy.delete(call.recipient);
     io.to([call.callerSocket, userRoom(call.recipient)]).emit("call:ended", { id: call.id, reason });
+    return record(call, call.connectedAt ? "completed" : outcome);
   }
 
   io.on("connection", socket => {
@@ -39,23 +53,31 @@ export function attachCalls(io) {
       }
     });
 
-    listen("call:start", async ({ id, recipient }) => {
-      if (typeof id !== "string" || !/^[a-f0-9-]{36}$/i.test(id) || !validId(recipient) || recipient === user) {
+    listen("call:start", async ({ id, recipient, mode = "voice" }) => {
+      if (typeof id !== "string" || !/^[a-f0-9-]{36}$/i.test(id) || !validId(recipient) || recipient.toLowerCase() === user || !["voice", "video"].includes(mode)) {
         return { error: "Invalid call request" };
       }
+      recipient = recipient.toLowerCase();
       if (busy.has(user) || busy.has(recipient) || calls.has(id)) return { error: "One of you is already on a call" };
-      if (!io.sockets.adapter.rooms.get(userRoom(recipient))?.size) return { error: "This contact is offline" };
+      const startedAt = new Date();
+      if (!io.sockets.adapter.rooms.get(userRoom(recipient))?.size) {
+        if (await User.exists({ _id: recipient })) await record({ caller: user, recipient, mode, startedAt }, "missed");
+        return { error: "This contact is offline" };
+      }
       const caller = await User.findById(user).select(profile);
       if (!caller || !socket.connected || busy.has(user) || busy.has(recipient) || calls.has(id) ||
           !io.sockets.adapter.rooms.get(userRoom(recipient))?.size) {
         return { error: "This contact is unavailable" };
       }
-      const call = { id, caller: idOf(caller), recipient, callerSocket: socket.id, recipientSocket: null };
-      call.ringTimer = setTimeout(() => end(call, "No answer"), 45000);
+      const call = {
+        id, caller: idOf(caller), recipient, mode, startedAt, callerSocket: socket.id,
+        recipientSocket: null, connected: new Set(),
+      };
+      call.ringTimer = setTimeout(() => end(call, "No answer", "missed"), 45000);
       calls.set(id, call);
       busy.add(user);
       busy.add(recipient);
-      io.to(userRoom(recipient)).emit("call:incoming", { id, caller });
+      io.to(userRoom(recipient)).emit("call:incoming", { id, caller, mode });
       return {};
     });
 
@@ -87,11 +109,21 @@ export function attachCalls(io) {
       return {};
     });
 
-    listen("call:end", ({ id }) => {
+    listen("call:connected", ({ id }) => {
+      const call = calls.get(id);
+      if (call?.recipientSocket && [call.callerSocket, call.recipientSocket].includes(socket.id)) {
+        call.connected.add(socket.id);
+        if (call.connected.size === 2) call.connectedAt ??= new Date();
+      }
+      return {};
+    });
+
+    listen("call:end", async ({ id }) => {
       const call = calls.get(id);
       const incoming = call?.recipient === user && !call?.recipientSocket;
       if (call && (incoming || [call.callerSocket, call.recipientSocket].includes(socket.id))) {
-        end(call, incoming ? "Call declined" : "Call ended");
+        await end(call, incoming ? "Call declined" : "Call ended",
+          incoming ? "declined" : call.recipientSocket ? "failed" : "cancelled");
       }
       return {};
     });
@@ -100,7 +132,7 @@ export function attachCalls(io) {
       for (const call of calls.values()) {
         if ([call.callerSocket, call.recipientSocket].includes(socket.id) ||
             (!call.recipientSocket && call.recipient === user && !io.sockets.adapter.rooms.get(userRoom(user))?.size)) {
-          end(call, "Call disconnected");
+          void end(call, "Call disconnected", call.recipientSocket ? "failed" : "missed");
         }
       }
     });

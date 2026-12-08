@@ -1,7 +1,7 @@
 import { toast } from "sonner";
 import { alertUser, personName } from "@/lib/notifications";
 
-export function createVoiceSession(socket, onChange, onAudio) {
+export function createVoiceSession(socket, onChange, onRemoteMedia) {
   let call = null;
 
   function update(status) {
@@ -18,7 +18,7 @@ export function createVoiceSession(socket, onChange, onAudio) {
     current.peer?.close();
     current.stream?.getTracks().forEach(track => track.stop());
     onChange(null);
-    onAudio(null);
+    onRemoteMedia(null);
   }
 
   async function request(event, payload) {
@@ -38,19 +38,19 @@ export function createVoiceSession(socket, onChange, onAudio) {
   function fail(current, error) {
     if (call !== current) return;
     const message = {
-      NotAllowedError: "Allow microphone access to make a voice call",
-      NotFoundError: "No microphone was found",
-      NotReadableError: "The microphone is unavailable",
+      NotAllowedError: "Allow access to your microphone and, for video, your camera",
+      NotFoundError: "The requested microphone or camera was not found",
+      NotReadableError: "The microphone or camera is unavailable",
     }[error.name] ?? error.message;
     hangUp();
     toast.error(message || "The voice call could not connect");
   }
 
-  async function microphone(current) {
+  async function localMedia(current) {
     if (!navigator.mediaDevices?.getUserMedia || !globalThis.RTCPeerConnection) {
-      throw new Error("Voice calls need a supported browser and HTTPS");
+      throw new Error("Calls need a supported browser and HTTPS");
     }
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: current.mode === "video" ? { facingMode: "user" } : false });
     if (call !== current) {
       stream.getTracks().forEach(track => track.stop());
       return false;
@@ -97,9 +97,9 @@ export function createVoiceSession(socket, onChange, onAudio) {
     current.timer = setTimeout(() => fail(current, new Error("Voice connection timed out")), 25000);
     const peer = new RTCPeerConnection({ iceServers });
     current.peer = peer;
-    for (const track of current.stream.getAudioTracks()) peer.addTrack(track, current.stream);
+    for (const track of current.stream.getTracks()) peer.addTrack(track, current.stream);
     peer.ontrack = event => {
-      if (call === current) onAudio(event.streams[0] ?? new MediaStream([event.track]));
+      if (call === current) onRemoteMedia(event.streams[0] ?? new MediaStream([event.track]), current.mode);
     };
     peer.onicecandidate = ({ candidate }) => {
       if (candidate) void sendSignal(current, { candidate: candidate.toJSON() });
@@ -109,6 +109,7 @@ export function createVoiceSession(socket, onChange, onAudio) {
       if (peer.connectionState === "connected") {
         clearTimeout(current.timer);
         update("On call");
+        void request("call:connected", { id: current.id }).catch(() => {});
       } else if (peer.connectionState === "failed") {
         fail(current, new Error("The voice connection failed"));
       } else if (peer.connectionState === "disconnected") {
@@ -121,27 +122,27 @@ export function createVoiceSession(socket, onChange, onAudio) {
     return peer;
   }
 
-  function begin(id, person, status) {
-    call = { id, person, status, signals: [], candidates: [], chain: Promise.resolve(), muted: false };
+  function begin(id, person, mode, status) {
+    call = { id, person, mode, status, signals: [], candidates: [], chain: Promise.resolve(), muted: false, cameraOff: false };
     onChange({ ...call });
     return call;
   }
 
-  async function start(person) {
+  async function start(person, mode = "voice") {
     if (call) return;
     if (!socket.connected) {
       toast.error("You’re offline");
       return;
     }
     if (!globalThis.crypto?.randomUUID) {
-      toast.error("Voice calls need HTTPS");
+      toast.error("Calls need HTTPS");
       return;
     }
-    const current = begin(crypto.randomUUID(), person, "Preparing microphone…");
+    const current = begin(crypto.randomUUID(), person, mode, mode === "video" ? "Preparing camera…" : "Preparing microphone…");
     try {
-      if (!await microphone(current)) return;
+      if (!await localMedia(current)) return;
       update("Ringing…");
-      await request("call:start", { id: current.id, recipient: person._id });
+      await request("call:start", { id: current.id, recipient: person._id, mode });
       if (call !== current && socket.connected) void request("call:end", { id: current.id }).catch(() => {});
     } catch (error) {
       fail(current, error);
@@ -149,12 +150,12 @@ export function createVoiceSession(socket, onChange, onAudio) {
   }
 
   async function accept() {
-    if (call?.status !== "Incoming voice call") return;
+    if (!call?.status.startsWith("Incoming ")) return;
     const current = call;
     current.notification?.close();
-    update("Preparing microphone…");
+    update(current.mode === "video" ? "Preparing camera…" : "Preparing microphone…");
     try {
-      if (!await microphone(current)) return;
+      if (!await localMedia(current)) return;
       const { iceServers } = await request("call:accept", { id: current.id });
       if (call === current) connect(current, iceServers);
     } catch (error) {
@@ -175,10 +176,10 @@ export function createVoiceSession(socket, onChange, onAudio) {
   }
 
   const handlers = {
-    "call:incoming": ({ id, caller }) => {
+    "call:incoming": ({ id, caller, mode = "voice" }) => {
       if (call) return;
-      const current = begin(id, caller, "Incoming voice call");
-      current.notification = alertUser(`Voice call from ${personName(caller)}`, { tag: `voice-call:${id}`, inApp: false });
+      const current = begin(id, caller, mode, `Incoming ${mode} call`);
+      current.notification = alertUser(`${mode === "video" ? "Video" : "Voice"} call from ${personName(caller)}`, { tag: `voice-call:${id}`, inApp: false });
     },
     "call:accepted": accepted,
     "call:signal": signal => {
@@ -203,6 +204,12 @@ export function createVoiceSession(socket, onChange, onAudio) {
       if (!call?.stream) return;
       call.muted = !call.muted;
       call.stream.getAudioTracks().forEach(track => { track.enabled = !call.muted; });
+      update(call.status);
+    },
+    toggleCamera() {
+      if (!call?.stream || call.mode !== "video") return;
+      call.cameraOff = !call.cameraOff;
+      call.stream.getVideoTracks().forEach(track => { track.enabled = !call.cameraOff; });
       update(call.status);
     },
     dispose() {

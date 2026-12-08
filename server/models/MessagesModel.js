@@ -38,6 +38,7 @@ const messageSchema = new mongoose.Schema({
     replyTo: { type: mongoose.Schema.Types.ObjectId, ref: "Messages" },
     reactions: [{ _id: false, user: mongoose.Schema.Types.ObjectId, emoji: String }],
     editedAt: Date,
+    deliveredAt: Date,
     deletedAt: Date,
     timeStamp:{
         type: Date,

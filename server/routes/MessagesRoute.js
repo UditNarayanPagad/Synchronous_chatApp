@@ -9,7 +9,7 @@ import Message from "../models/MessagesModel.js";
 import Channel from "../models/ChannelModel.js";
 import { Attachment, ChatState } from "../models/ChatState.js";
 import {
-  conversation, dateBoundary, endpoint, fail, history, idOf, locateMessage, notify, populate, validId,
+  conversation, dateBoundary, deliverMessages, endpoint, fail, history, idOf, locateMessage, notify, populate, validId,
 } from "../chat.js";
 
 const router = Router();
@@ -30,7 +30,14 @@ const upload = multer({
 router.use(verifyToken);
 
 router.post("/getMessages", endpoint(async (req, res) => {
-  res.json(await history(req.userId, "contact", req.body.id, req.body));
+  const result = await history(req.userId, "contact", req.body.id, req.body);
+  const incoming = result.messages.filter(message =>
+    idOf(message.recipient) === req.userId && !message.deliveredAt);
+  const deliveredAt = await deliverMessages(
+    req.app.get("io"), req.userId, req.body.id, incoming.map(message => message._id),
+  );
+  if (deliveredAt) incoming.forEach(message => { message.deliveredAt = deliveredAt; });
+  res.json(result);
 }));
 
 router.post("/upload-file", (req, res, next) => {
@@ -125,7 +132,7 @@ router.post("/read", endpoint(async (req, res) => {
   } catch (error) {
     if (error.code !== 11000) throw error;
   }
-  await ChatState.updateOne({
+  const updated = await ChatState.updateOne({
     ...cursor,
     $or: [
       { lastReadAt: null },
@@ -133,7 +140,11 @@ router.post("/read", endpoint(async (req, res) => {
       { lastReadAt: message.timeStamp, lastRead: { $lt: message._id } },
     ],
   }, { $set: { lastReadAt: message.timeStamp, lastRead: message._id } });
-  notify(req.app.get("io"), [req.userId], "chat:state", {});
+  const io = req.app.get("io");
+  if (type === "contact" && updated.modifiedCount) {
+    notify(io, [id], "chat:read", { peer: req.userId, id: message._id, at: message.timeStamp });
+  }
+  notify(io, [req.userId], "chat:state", {});
   res.sendStatus(204);
 }));
 

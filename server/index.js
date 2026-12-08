@@ -4,6 +4,7 @@ import cors from "cors"
 import dotenv from "dotenv";
 import path from "path"
 import mongoose from "mongoose";
+import callRoutes from "./routes/CallRoute.js";
 import authRoutes from "./routes/AuthRoute.js";
 import contactRoutes from "./routes/ContactRoute.js";
 import setupSocket from "./socket.js";
@@ -43,6 +44,7 @@ app.use(express.json());
 
 // Register API routes *before* serving static files
 app.use("/api/auth", authRoutes);
+app.use("/api/calls", callRoutes);
 app.use("/api/contacts", contactRoutes);
 app.use("/api/messages", messagesRoutes);
 app.use("/api/channel", channelRoutes);

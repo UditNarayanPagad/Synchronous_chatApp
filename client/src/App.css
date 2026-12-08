@@ -53,6 +53,7 @@
 }
 
 .chat-sidebar {
+  position: relative;
   min-width: 0;
   min-height: 0;
   border-inline-end: 1px solid #ffffff1a;
@@ -94,7 +95,7 @@
 .chat-icon:disabled { opacity: .4; }
 
 @media (min-width: 768px) {
-  .chat-layout { grid-template-columns: clamp(15.5rem, 27vw, 22rem) minmax(0, 1fr); }
+  .chat-layout { grid-template-columns: var(--chat-sidebar-width, 236px) minmax(0, 1fr); }
   .chat-layout--open .chat-sidebar { display: block; }
   .chat-back { display: none; }
 }
@@ -109,4 +110,40 @@
 
 @media (prefers-reduced-motion: reduce) {
   .chat-icon { transition: none; }
+}
+
+.chat-sidebar-resize { display: none; }
+
+@media (min-width: 768px) {
+  .chat-sidebar-resize {
+    display: block;
+    position: absolute;
+    inset-block: 0;
+    inset-inline-end: -4px;
+    width: 8px;
+    z-index: 15;
+    cursor: col-resize;
+    touch-action: none;
+  }
+  .chat-sidebar-resize:hover,
+  .chat-sidebar-resize:focus-visible { background: #a78bfa70; }
+}
+
+.message-action {
+  display: inline-grid;
+  min-width: 1.75rem;
+  min-height: 1.75rem;
+  place-items: center;
+  border-radius: .375rem;
+  color: #ddd6fe;
+}
+
+.message-action:hover,
+.message-action:focus-visible {
+  background: #ffffff20;
+  color: white;
+}
+
+@media (pointer: coarse) {
+  .message-action { min-width: 2.25rem; min-height: 2.25rem; }
 }
