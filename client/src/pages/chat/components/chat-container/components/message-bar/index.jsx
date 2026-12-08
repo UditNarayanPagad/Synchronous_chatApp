@@ -6,6 +6,7 @@ import EmojiPicker from "emoji-picker-react";
 import { toast } from "sonner";
 import { useAppStore } from "@/store";
 import { useSocket } from "@/context/SocketContext";
+import { isChatPhoto } from "@/lib/chat-media";
 import { chatApi, chatKey } from "@/lib/chat-api";
 import { UPLOAD_FILE_ROUTE } from "@/utils/constants";
 
@@ -48,7 +49,7 @@ export default function MessageBar() {
 
   function queue(fields) {
     const channel = selectedChatType === "channel";
-    void send({
+    return send({
       key,
       event: channel ? "sendChannelMessage" : "sendMessage",
       label: fields.content ?? fields.filename,
@@ -64,30 +65,44 @@ export default function MessageBar() {
   function submit(event) {
     event.preventDefault();
     if (!message.trim()) return;
-    queue({ messageType: "text", content: message.trim() });
+    void queue({ messageType: "text", content: message.trim() });
     setMessage("");
     setReply(null);
   }
 
   async function upload(event) {
-    const file = event.target.files[0];
+    const files = Array.from(event.target.files);
     event.target.value = "";
-    if (!file) return;
+    if (!files.length) return;
+    const photos = files.filter(file => isChatPhoto({
+      messageType: "file", attachmentId: true, mimeType: file.type,
+    }));
+    const albumId = photos.length > 1 ? crypto.randomUUID() : undefined;
+    const ordered = [...photos, ...files.filter(file => !photos.includes(file))];
+    let failed = 0;
     setFileUploading(true);
     setFileUploadProgress(0);
     try {
-      const form = new FormData();
-      form.append("file", file);
-      const { data } = await chatApi.post(UPLOAD_FILE_ROUTE, form, {
-        onUploadProgress: ({ loaded, total }) => {
-          if (total) setFileUploadProgress(Math.round(100 * loaded / total));
-        },
-      });
-      queue({ messageType: "file", attachmentId: data.attachmentId, filename: data.filename });
+      for (const [index, file] of ordered.entries()) {
+        try {
+          const form = new FormData();
+          form.append("file", file);
+          const { data } = await chatApi.post(UPLOAD_FILE_ROUTE, form, {
+            onUploadProgress: ({ loaded, total }) => {
+              if (total) setFileUploadProgress(Math.round(100 * (index + loaded / total) / ordered.length));
+            },
+          });
+          await queue({
+            messageType: "file", attachmentId: data.attachmentId, filename: data.filename,
+            albumId: photos.includes(file) ? albumId : undefined,
+          });
+        } catch {
+          failed++;
+        }
+      }
+      if (failed) toast.error(`Could not upload ${failed === 1 ? "one attachment" : `${failed} attachments`}`);
       const state = useAppStore.getState();
       if (key === chatKey(state.selectedChatType, state.selectedChatData?._id)) setReply(null);
-    } catch (error) {
-      toast.error(error.response?.data?.error ?? "Could not upload the attachment");
     } finally {
       setFileUploading(false);
     }
@@ -118,7 +133,7 @@ export default function MessageBar() {
             maxLength={10000} value={message} onChange={event => setMessage(event.target.value)} />
           <button type="button" aria-label="Attach a file" disabled={fileUploading}
             onClick={() => fileInputRef.current.click()}><GrAttachment /></button>
-          <input ref={fileInputRef} type="file" className="hidden" onChange={upload} />
+          <input ref={fileInputRef} type="file" multiple className="hidden" onChange={upload} />
           <div ref={emojiRef} className="relative">
             <button type="button" aria-label="Choose an emoji"
               onClick={() => setEmojiPickerOpen(open => !open)}><MdEmojiEmotions /></button>

@@ -123,7 +123,7 @@ export async function history(user, type, id, { before, around, q } = {}) {
 }
 
 export async function saveMessage(user, type, payload) {
-  const { channelId, recipient, clientId, content, messageType, replyTo, attachmentId } = payload;
+  const { channelId, recipient, clientId, content, messageType, replyTo, attachmentId, albumId } = payload;
   const chat = await conversation(user, type, type === "channel" ? channelId : recipient);
   if (typeof clientId !== "string" || !/^[\w-]{1,80}$/.test(clientId)) fail(400, "Invalid send ID");
   const existing = await Message.findOne({ sender: user, clientId });
@@ -151,6 +151,7 @@ export async function saveMessage(user, type, payload) {
     if (!file) fail(404, "Attachment not found");
     Object.assign(fields, {
       attachmentId, filename: file.filename, mimeType: file.mimeType,
+      ...(typeof albumId === "string" && /^[a-f0-9-]{36}$/i.test(albumId) ? { albumId } : {}),
       fileUrl: `/api/messages/files/${attachmentId}`,
     });
   } else {

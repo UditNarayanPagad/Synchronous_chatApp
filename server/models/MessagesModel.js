@@ -34,6 +34,7 @@ const messageSchema = new mongoose.Schema({
     channelId: { type: mongoose.Schema.Types.ObjectId, ref: "Channels" },
     clientId: String,
     attachmentId: mongoose.Schema.Types.ObjectId,
+    albumId: String,
     mimeType: String,
     replyTo: { type: mongoose.Schema.Types.ObjectId, ref: "Messages" },
     reactions: [{ _id: false, user: mongoose.Schema.Types.ObjectId, emoji: String }],

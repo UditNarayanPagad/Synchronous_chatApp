@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Check, CheckCheck, ChevronDown, ChevronUp, Copy, Download, FileText, Pencil, Pin, Reply, Search, Trash2, X } from "lucide-react";
+import { Check, CheckCheck, ChevronLeft, ChevronRight, ChevronDown, ChevronUp, Copy, Download, FileText, Pencil, Pin, Reply, Search, Trash2, X } from "lucide-react";
 import MessageOptions from "@/components/chat/message-options";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { groupChatMessages, isChatPhoto, isSingleEmoji } from "@/lib/chat-media";
 import { ProfileView } from "@/components/chat/profile-view";
 import { toast } from "sonner";
 import moment from "moment";
@@ -11,7 +13,6 @@ import { chatApi, getHistory, idOf, mergeMessages } from "@/lib/chat-api";
 
 const emojis = ["👍", "❤️", "😂", "🎉", "😮", "😢"];
 const emojiNames = ["Thumbs up", "Heart", "Laugh", "Celebrate", "Surprised", "Sad"];
-const safeImages = new Set(["image/png", "image/jpeg", "image/gif", "image/webp", "image/avif"]);
 
 function unsafeExternal(url) {
   return !/^(?:\/(?!\/)|https?:\/\/)/i.test(url ?? "");
@@ -236,25 +237,35 @@ export default function MessageContainer({ searchOpen, onCloseSearch }) {
     }
   }
 
-  function renderFile(message) {
-    const image = message.attachmentId ? safeImages.has(message.mimeType) :
-      /\.(png|jpe?g|gif|webp|bmp|svg)(?:[?#]|$)/i.test(message.fileUrl ?? "");
-    const url = attachmentUrl(message, true);
-    return <div className="space-y-2">
-      {image && url && <button type="button" onClick={() => setPreview(message)} aria-label="View image">
-        <img className="max-h-52 rounded object-contain" src={url} alt={message.filename ?? "Attachment"} loading="lazy" />
-      </button>}
-      <button type="button" aria-label={`Download ${message.filename || "attachment"}`}
-        className="flex w-full min-w-0 items-center gap-2 rounded-lg bg-black/20 px-2.5 py-2 text-left text-sm transition-colors hover:bg-black/35"
-        onClick={() => download(message)}>
-        <FileText size={17} className="shrink-0 text-violet-200" aria-hidden="true" />
-        <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{message.filename || "Attachment"}</span>
-        <Download size={16} className="shrink-0 text-violet-200" aria-hidden="true" />
-      </button>
+  function renderPhotos(photos) {
+    const tiled = photos.length > 1;
+    return <div role="group" aria-label={tiled ? `${photos.length} photos` : "Photo"}
+      className={tiled ? "grid w-[min(18rem,65vw)] grid-cols-2 gap-1 overflow-hidden rounded-xl" : "overflow-hidden rounded-xl"}>
+      {photos.slice(0, 4).map((photo, index) => {
+        const remaining = index === 3 ? photos.length - 4 : 0;
+        return <button key={photo._id} type="button"
+          aria-label={remaining > 0 ? `View photo ${index + 1} and ${remaining} more` : tiled ? `View photo ${index + 1}` : "View photo"}
+          className={`relative block overflow-hidden bg-black/25 ${tiled ? "aspect-square min-w-0" : "max-w-full"}`}
+          onClick={() => setPreview({ photos, index })}>
+          <img src={attachmentUrl(photo, true)} alt="" loading="lazy"
+            className={tiled ? "h-full w-full object-cover" : "block max-h-72 max-w-[min(18rem,65vw)] object-contain"} />
+          {remaining > 0 && <span className="absolute inset-0 grid place-items-center bg-black/65 text-lg font-semibold">+{remaining}</span>}
+        </button>;
+      })}
     </div>;
   }
 
-  function renderMessage(message) {
+  function renderFile(message) {
+    return <button type="button" aria-label={`Download ${message.filename || "attachment"}`}
+      className="flex max-w-full items-center gap-2 rounded-lg bg-black/20 px-2.5 py-2 text-left text-sm transition-colors hover:bg-black/35"
+      onClick={() => download(message)}>
+      <FileText size={17} className="shrink-0 text-violet-200" aria-hidden="true" />
+      <span className="min-w-0 [overflow-wrap:anywhere]">{message.filename || "Attachment"}</span>
+      <Download size={16} className="shrink-0 text-violet-200" aria-hidden="true" />
+    </button>;
+  }
+
+  function renderMessage(message, group = [message]) {
     const own = idOf(message.sender) === userInfo.id;
     const cursor = type === "contact" && readThrough[id];
     const seen = cursor && (message.timeStamp < cursor.at ||
@@ -263,6 +274,8 @@ export default function MessageContainer({ searchOpen, onCloseSearch }) {
     const receipt = seen ? "Read" : delivered ? "Delivered" : "Sent";
     const pinned = channel?.pinned?.includes(message._id);
     const reply = message.replyTo;
+    const photo = isChatPhoto(message) && Boolean(attachmentUrl(message, true));
+    const largeEmoji = !message.deletedAt && message.messageType === "text" && isSingleEmoji(message.content);
     const text = message.messageType === "text";
     const options = [];
     if (text && message.content) options.push({ label: "Copy message", icon: Copy, run: async () => {
@@ -287,8 +300,9 @@ export default function MessageContainer({ searchOpen, onCloseSearch }) {
       return { emoji, active, label: emojiNames[index],
         run: () => mutate(message, "react", { emoji, active: !active }) };
     });
-    return <article id={`message-${message._id}`} className={`my-2.5 flex ${own ? "justify-end" : "justify-start"}`}>
-      <div className={`min-w-0 max-w-[92%] rounded-2xl border border-white/10 px-3.5 py-2 sm:max-w-[78%] lg:max-w-[min(70%,46rem)] ${own ? "rounded-br-md bg-[#38265b]" : "rounded-bl-md bg-[#282932]"} ${jumped === message._id ? "ring-2 ring-purple-300" : ""}`}>
+    return <article id={`message-${message._id}`} className={`my-1.5 flex ${own ? "justify-end" : "justify-start"}`}>
+      <div className={`min-w-0 max-w-[92%] rounded-2xl sm:max-w-[78%] lg:max-w-[min(70%,42rem)] ${photo ? "p-1.5" : "px-3 py-1.5"} ${largeEmoji ? "" : own ? "rounded-br-md bg-[#352750]" : "rounded-bl-md bg-[#292b34]"} ${group.some(item => item._id === jumped) ? "ring-2 ring-purple-300" : ""}`}>
+        {group.slice(1).map(item => <span id={`message-${item._id}`} key={item._id} />)}
         {!own && type === "channel" && <div className="mb-1 text-xs font-semibold text-purple-200">
           {message.sender?._id ? <ProfileView person={message.sender}>
             <button type="button" className="rounded hover:underline">
@@ -308,10 +322,11 @@ export default function MessageContainer({ searchOpen, onCloseSearch }) {
             <textarea autoFocus aria-label="Edit message" className="w-full min-w-0 rounded bg-black/30 p-2" value={draft}
               onChange={event => setDraft(event.target.value)} maxLength={10000} required />
             <button>Save</button><button type="button" onClick={() => setEditing(null)}>Cancel</button>
-          </form> : message.messageType === "file" ? renderFile(message) :
+          </form> : photo ? renderPhotos(group) : message.messageType === "file" ? renderFile(message) :
+            largeEmoji ? <p className="px-1 text-[3rem] leading-tight">{message.content}</p> :
             <MessageText key={`${message._id}:${jumped === message._id}`} messageId={message._id}
               content={message.content ?? ""} user={userInfo} openByDefault={jumped === message._id} />}
-        <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-zinc-300">
+        <div className="mt-0.5 flex flex-wrap items-center justify-end gap-x-1 gap-y-0.5 text-[0.6875rem] text-zinc-300">
           <time dateTime={message.timeStamp} className="whitespace-nowrap tabular-nums text-zinc-400">
             {moment(message.timeStamp).format("LT")}{message.editedAt && !message.deletedAt ? " · edited" : ""}
           </time>
@@ -350,6 +365,15 @@ export default function MessageContainer({ searchOpen, onCloseSearch }) {
     setSelectedChatMessages([]);
     following.current = true;
     void load();
+  }
+
+  const groups = groupChatMessages(messages);
+  const currentPhoto = preview?.photos[preview.index];
+
+  function changePhoto(offset) {
+    setPreview(current => ({
+      ...current, index: Math.min(current.photos.length - 1, Math.max(0, current.index + offset)),
+    }));
   }
 
   return <section className="flex min-h-0 min-w-0 flex-1 flex-col">
@@ -392,20 +416,43 @@ export default function MessageContainer({ searchOpen, onCloseSearch }) {
       {!loading && !loadError && !messages.length && <p className="py-4 text-zinc-400">No messages yet</p>}
       {!jumped && firstUnread && !messages.some(message => message._id === firstUnread) &&
         <p className="my-3 text-center text-xs text-purple-200">Earlier unread messages are in the previous pages</p>}
-      {messages.map((message, index) => <div key={message._id}>
-        {(!index || !moment(message.timeStamp).isSame(messages[index - 1].timeStamp, "day")) &&
-          <p className="mx-auto my-3 w-fit rounded-full border border-white/10 bg-[#23242d] px-3 py-1 text-center text-xs text-zinc-300">{moment(message.timeStamp).format("LL")}</p>}
-        {!jumped && firstUnread === message._id &&
-          <p className="my-3 border-t border-purple-300 pt-1 text-center text-xs text-purple-200">New messages</p>}
-        {renderMessage(message)}
-      </div>)}
+      {groups.map((group, index) => {
+        const message = group[0];
+        return <div key={message._id}>
+          {(!index || !moment(message.timeStamp).isSame(groups[index - 1][0].timeStamp, "day")) &&
+            <p className="mx-auto my-3 w-fit rounded-full border border-white/10 bg-[#23242d] px-3 py-1 text-center text-xs text-zinc-300">{moment(message.timeStamp).format("LL")}</p>}
+          {!jumped && group.some(item => firstUnread === item._id) &&
+            <p className="my-3 border-t border-purple-300 pt-1 text-center text-xs text-purple-200">New messages</p>}
+          {renderMessage(message, group)}
+        </div>;
+      })}
     </div>
-    {preview && <div role="dialog" aria-label="Attachment preview" className="fixed inset-0 z-50 grid place-content-center gap-3 bg-black/90 p-4">
-      <img className="max-h-[78vh] max-w-full object-contain" src={attachmentUrl(preview, true)} alt={preview.filename || "Attachment"} />
-      <div className="flex justify-center gap-4">
-        <button onClick={() => download(preview)}>Download</button>
-        <button onClick={() => setPreview(null)}>Close</button>
-      </div>
-    </div>}
+    <Dialog open={Boolean(currentPhoto)} onOpenChange={open => { if (!open) setPreview(null); }}>
+      {currentPhoto && <DialogContent className="w-[calc(100%-1.5rem)] max-w-4xl rounded-xl border-white/10 bg-zinc-950 p-4 text-white"
+        onKeyDown={event => {
+          if (event.key === "ArrowLeft") changePhoto(-1);
+          if (event.key === "ArrowRight") changePhoto(1);
+        }}>
+        <DialogTitle className="pr-8">Photo {preview.index + 1} of {preview.photos.length}</DialogTitle>
+        <DialogDescription className="sr-only">View or download the selected photo.</DialogDescription>
+        <img className="mx-auto max-h-[70dvh] max-w-full object-contain" src={attachmentUrl(currentPhoto, true)} alt="Chat photo" />
+        <div className="flex flex-wrap items-center justify-center gap-3 text-sm">
+          {preview.photos.length > 1 && <>
+            <button type="button" className="message-action disabled:opacity-35" aria-label="Previous photo"
+              disabled={!preview.index} onClick={() => changePhoto(-1)}><ChevronLeft size={20} /></button>
+            <button type="button" className="message-action disabled:opacity-35" aria-label="Next photo"
+              disabled={preview.index === preview.photos.length - 1} onClick={() => changePhoto(1)}><ChevronRight size={20} /></button>
+          </>}
+          <button type="button" className="inline-flex items-center gap-1.5 rounded-lg bg-white/10 px-3 py-1.5"
+            onClick={() => download(currentPhoto)}><Download size={15} />Download</button>
+          {idOf(currentPhoto.sender) === userInfo.id && <button type="button" className="text-red-300" onClick={() => {
+            if (window.confirm("Delete this photo?")) {
+              void mutate(currentPhoto, "delete");
+              setPreview(null);
+            }
+          }}>Delete photo</button>}
+        </div>
+      </DialogContent>}
+    </Dialog>
   </section>;
 }

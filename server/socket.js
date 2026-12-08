@@ -1,6 +1,7 @@
 import { Server } from "socket.io";
 import jwt from "jsonwebtoken";
 import cookieParser from "cookie-parser";
+import { attachPresence } from "./presence.js";
 import { attachCalls } from "./calls.js";
 import Message from "./models/MessagesModel.js";
 import { deliverMessages, notify, saveMessage, validId } from "./chat.js";
@@ -75,6 +76,7 @@ export default function setupSocket(server) {
     }
   });
 
+  attachPresence(io);
   attachCalls(io);
   return io;
 }

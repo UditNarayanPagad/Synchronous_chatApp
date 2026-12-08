@@ -24,6 +24,7 @@ const UserSchema = new mongoose.Schema({
     color: {
         type: Number,
     },
+    lastSeenAt: Date,
     profileSetup: {
         type: Boolean,
         default: false,

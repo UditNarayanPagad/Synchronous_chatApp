@@ -3,8 +3,11 @@ import { ProfileAvatar, ProfileView } from "@/components/chat/profile-view";
 import { useState } from "react";
 import { personName } from "@/lib/notifications";
 import { useAppStore } from "@/store";
+import { usePresence } from "@/features/use-presence";
 import { useVoiceCall } from "@/features/voice-call";
 import ChannelSettings from "./channel-settings";
+
+const lastSeenFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 
 export default function ChatHeader({ searchOpen, onSearch }) {
   const { closeChat, selectedChatType, selectedChatData } = useAppStore();
@@ -12,7 +15,12 @@ export default function ChatHeader({ searchOpen, onSearch }) {
   const [settings, setSettings] = useState(false);
   const channel = selectedChatType === "channel";
   const name = channel ? selectedChatData.name : personName(selectedChatData);
-  const subtitle = channel ? "Channel" : selectedChatData.firstName ? selectedChatData.email : "Direct message";
+  const presence = usePresence(channel ? null : selectedChatData._id);
+  let subtitle = channel ? "Channel" : selectedChatData.firstName ? selectedChatData.email : "Direct message";
+  if (presence) {
+    subtitle = presence.online ? "Online" : presence.lastSeenAt
+      ? `Last seen ${lastSeenFormat.format(new Date(presence.lastSeenAt))}` : "Offline";
+  }
   return <>
     <header className="flex min-h-16 min-w-0 shrink-0 items-center gap-2 border-b border-white/10 bg-[#22232d] px-2 md:px-4">
       <button type="button" className="chat-icon chat-back" aria-label="Back to chats" onClick={closeChat}><ArrowLeft size={21} /></button>
@@ -28,7 +36,10 @@ export default function ChatHeader({ searchOpen, onSearch }) {
           <ProfileAvatar person={selectedChatData} className="h-9 w-9" />
           <div className="min-w-0">
             <h1 className="truncate text-sm font-semibold sm:text-base">{name}</h1>
-            <p className="truncate text-xs text-zinc-400">{subtitle}</p>
+            <p role="status" title={subtitle} className={`truncate text-xs ${presence?.online ? "text-emerald-300" : "text-zinc-400"}`}>
+              {presence?.online && <span aria-hidden="true" className="mr-1 inline-block h-1.5 w-1.5 rounded-full bg-emerald-400" />}
+              {subtitle}
+            </p>
           </div>
         </button>
       </ProfileView>}
