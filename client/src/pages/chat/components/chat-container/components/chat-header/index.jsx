@@ -1,12 +1,15 @@
 import { getColor } from "@/lib/utils";
 import { useAppStore } from "@/store";
-import { HOST } from "@/utils/constants";
+import { useState } from "react";
+import ChannelSettings from "./channel-settings";
 import { Avatar, AvatarImage } from "@radix-ui/react-avatar";
 import { RiCloseFill } from "react-icons/ri";
 
 const ChatHeader = () => {
   const { closeChat, selectedChatType, selectedChatData } = useAppStore();
+  const [settings, setSettings] = useState(false);
   return (
+    <>
     <div className="h-[10vh] border-b-[1px] px-10 flex justify-center items-center border-[#606060] ">
       <div className="flex gap-5 items-center justify-between w-full">
         {selectedChatType === "contact" ? 
@@ -59,7 +62,9 @@ const ChatHeader = () => {
 
 
         <div className="flex gap-5 justify-center items-center">
-          <button
+          {selectedChatType === "channel" && <button type="button" className="text-sm text-purple-200"
+            aria-expanded={settings} onClick={() => setSettings(open => !open)}>Channel settings</button>}
+          <button aria-label="Close conversation"
             className="text-neutral-500 focus:outline-none focus:border-none hover:text-white transition-all duration-300"
             onClick={closeChat}
           >
@@ -68,6 +73,8 @@ const ChatHeader = () => {
         </div>
       </div>
     </div>
+    {settings && selectedChatType === "channel" && <ChannelSettings />}
+    </>
   );
 };
 

@@ -16,7 +16,7 @@ import {
 import { defaultAnimationOptions, getColor } from "@/lib/utils";
 import Lottie from "react-lottie";
 import { apiClient } from "@/lib/api-client";
-import { HOST, SEARCH_CONTACTS_ROUTES } from "@/utils/constants";
+import { SEARCH_CONTACTS_ROUTES } from "@/utils/constants";
 import { ScrollArea } from "@radix-ui/react-scroll-area";
 import { Avatar, AvatarImage } from "@radix-ui/react-avatar";
 import { useAppStore } from "@/store";
@@ -61,11 +61,9 @@ const NewDm = () => {
     <>
       <TooltipProvider>
         <Tooltip>
-          <TooltipTrigger>
-            <FaPlus
-              className="font-light text-neutral-300 hover:text-white transition-all duration-300 text-start cursor-pointer"
-              onClick={() => setOpenNewConatactModel(true)}
-            />
+          <TooltipTrigger asChild>
+            <button type="button" aria-label="New direct message" onClick={() => setOpenNewConatactModel(true)}
+              className="text-neutral-300 hover:text-white"><FaPlus /></button>
           </TooltipTrigger>
           <TooltipContent className="bg-black text-white p-1 rounded-md">
             <p className="text-sm">Select New Contact</p>

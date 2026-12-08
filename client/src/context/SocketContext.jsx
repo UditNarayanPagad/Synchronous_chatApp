@@ -1,60 +1,56 @@
+import { createContext, useContext, useEffect, useState } from "react";
+import { io } from "socket.io-client";
+import { toast } from "sonner";
 import { useAppStore } from "@/store";
 import { HOST } from "@/utils/constants";
-import {createContext,useContext,useEffect,useRef} from "react"
-import { io } from "socket.io-client";
 
 const SocketContext = createContext(null);
+export const useSocket = () => useContext(SocketContext);
 
-export const useSocket = ()=>{
-    return useContext(SocketContext);
-}
+export const SocketProvider = ({ children }) => {
+  const user = useAppStore(state => state.userInfo?.id);
+  const [socket, setSocket] = useState(null);
 
-export const SocketProvider = ({children})=>{
-    const socket = useRef();
-    const {userInfo} = useAppStore();
-    useEffect(() => {
-      if (userInfo) {
-        socket.current = io(HOST,{
-            withCredentials: true,
-            query: {userId: userInfo.id}
-        });
-        socket.current.on("connect",()=>{
-            console.log("Connected to socket server")
-        });
-        const handleReceiveMessage = (message)=>{
-            const {selectedChatData, selectedChatType, addMessage,addContactsInDMContacts} = useAppStore.getState()
-            if (selectedChatType !== undefined && (selectedChatData._id === message.sender._id || selectedChatData._id === message.recipient._id) ) {
-                addMessage(message)
-            }
-            addContactsInDMContacts(message)
-        }
-        const handleReceiveChannelMessage = (message)=>{
-            const {selectedChatData, selectedChatType, addMessage, addChannelInChannelList} = useAppStore.getState()
-            if (selectedChatType !== undefined && (selectedChatData._id === message.channelId) ) {
-                addMessage(message)
-            }
-            addChannelInChannelList(message);
-        }
-        socket.current.on("receiveMessage",handleReceiveMessage)
-        socket.current.on('firstMessage', () => {
-            const {getContacts} = useAppStore.getState();
-            getContacts();
-          });
-        socket.current.on("receiveChannelMessage",handleReceiveChannelMessage)
-        socket.current.on("newChannelCreated", (data) => {
-            const {addChannel } = useAppStore.getState()
-            addChannel(data.channel);
-          });
-        return ()=>{
-            socket.current.disconnect();
+  useEffect(() => {
+    if (!user) return;
+    const connection = io(HOST || undefined, { withCredentials: true });
+    setSocket(connection);
+    const refreshUnread = () => useAppStore.getState().getUnread().catch(console.error);
+    const refreshChannels = () => useAppStore.getState().getChannels().catch(console.error);
+    connection.on("connect", () => {
+      refreshUnread();
+      refreshChannels();
+      useAppStore.getState().getContacts().catch(console.error);
+    });
+    connection.on("chat:message", message => {
+      const state = useAppStore.getState();
+      state.receiveMessage(message);
+      refreshUnread();
+      if (message.channelId) {
+        const channel = state.channels.find(item => item._id === message.channelId);
+        const aliases = [state.userInfo?.email, state.userInfo?.email?.split("@")[0]].filter(Boolean);
+        const mentions = message.content?.match(/@[\w.+@-]+/g) ?? [];
+        const mentioned = mentions.some(value => aliases.includes(value.slice(1).toLowerCase()));
+        if (mentioned && message.sender?._id !== user && !state.unread[`channel:${message.channelId}`]?.muted) {
+          toast.info(`You were mentioned in ${channel?.name ?? "a channel"}`);
         }
       }
-    }, [userInfo])
-    
+    });
+    connection.on("chat:update", message => {
+      useAppStore.getState().receiveMessage(message, true);
+      refreshUnread();
+    });
+    connection.on("chat:channels", () => {
+      refreshChannels();
+      refreshUnread();
+    });
+    connection.on("chat:state", refreshUnread);
+    return () => {
+      connection.disconnect();
+      setSocket(null);
+      useAppStore.getState().clearChatSession();
+    };
+  }, [user]);
 
-    return (
-        <SocketContext.Provider value={socket.current}>
-            {children}
-        </SocketContext.Provider>
-    )
-}
+  return <SocketContext.Provider value={socket}>{children}</SocketContext.Provider>;
+};

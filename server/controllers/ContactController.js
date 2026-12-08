@@ -5,16 +5,17 @@ import Message from "../models/MessagesModel.js";
 export const searchContacts = async (req, res, next) => {
     try {
       const {searchTerm} = req.body;
-      if (searchTerm === undefined || searchTerm === null) {
-        return res.status(400).send("Searchterm is required")
+      if (typeof searchTerm !== "string" || searchTerm.trim().length > 120) {
+        return res.status(400).send("Enter a search term of up to 120 characters");
       }
-      const sanitizedTerm = searchTerm.replace(/[^a-zA-Z0-9\s]/g, '');
-      const regex = new RegExp(sanitizedTerm,"i");
+      const term = searchTerm.trim();
+      if (!term) return res.json({ contacts: [] });
+      const regex = new RegExp(term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
       const contacts = await User.find({
         $and: [{_id: { $ne: req.userId }},
             {$or: [{firstName: regex},{lastName: regex},{email: regex}]}
         ]
-      })
+      }).select("firstName lastName email image color").limit(30)
       return res.status(200).send({contacts})
     } catch (error) {
       console.log({ error });

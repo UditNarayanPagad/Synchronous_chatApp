@@ -17,16 +17,6 @@ const storage = new CloudinaryStorage({
   },
 });
 
-const storageFile = new CloudinaryStorage({
-  cloudinary: cloudinary.v2,
-  params: {
-    folder: "chatapp",
-    use_filename: true,
-    overwrite: false,
-    allowed_formats: ["jpg", "jpeg", "png", "svg", "webp","pdf", "docx", "txt"], // Add allowed formats here
-  },
-});
-
 const deleteImage = async (filename) => {
   try {
     const result = await cloudinary.v2.uploader.destroy(filename);
@@ -38,4 +28,4 @@ const deleteImage = async (filename) => {
   }
 };
 
-export { cloudinary, storage, deleteImage, storageFile };
+export { cloudinary, storage, deleteImage };

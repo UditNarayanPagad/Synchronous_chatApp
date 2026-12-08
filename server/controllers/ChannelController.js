@@ -1,59 +1,86 @@
-import mongoose from "mongoose";
 import Channel from "../models/ChannelModel.js";
 import User from "../models/Usermodel.js";
+import { ChatState } from "../models/ChatState.js";
+import { channelAudience, conversation, fail, history, idOf, notify, profile, validId } from "../chat.js";
 
-export const createChannel = async (req, res, next) => {
-    try {
-      const {name, members} = req.body;
-      const userId = req.userId;
-      const admin = await User.findById(userId)
-      if (!admin) {
-        return res.status(400).send("Admin user not found");
-      }
-      const validMembers = await User.find({ _id: {$in: members} })
-      if (validMembers.length != members.length) {
-        return res.status(400).send("Some members from the group are not valid Users");
-      }
-      const newChannel = new Channel({
-        name,members,admin: userId,
-      })
-      await newChannel.save();
-      return res.status(201).json({channel: newChannel})
-    } catch (error) {
-      console.log({ error });
-      return res.status(500).send("Internal server error");
-    }
-  };
-export const getUsersChannel = async (req, res, next) => {
-    try {
-      const userId = new mongoose.Types.ObjectId(req.userId)
-      const channels = await Channel.find({
-        $or: [{admin: userId},{members: userId}]
-      }).sort({updatedAt: -1})
-      return res.status(201).json({channels})
-    } catch (error) {
-      console.log({ error });
-      return res.status(500).send("Internal server error");
-    }
-  };
-export const getChannelMessages = async (req, res, next) => {
-    try {
-      const {channelId} = req.params;
+const fields = "name members admin moderators pinned createdAt updatedAt";
 
-      const channel = await Channel.findById(channelId).populate({
-        path: "messages",
-        populate:{
-          path: "sender",
-          select:"firstName lastName _id color email image"
-        }
-      })
-      if (!channel) {
-        return res.status(500).send("Internal server error");
-      }
-      const messages = channel.messages
-      return res.status(201).json({messages})
-    } catch (error) {
-      console.log({ error });
-      return res.status(500).send("Internal server error");
-    }
-  };
+export async function createChannel(req, res) {
+  const { name, members } = req.body;
+  if (typeof name !== "string" || !name.trim() || name.length > 100 ||
+      !Array.isArray(members) || !members.every(validId)) fail(400, "Invalid name or members");
+  const ids = [...new Set(members)].filter(id => id !== req.userId);
+  if (await User.countDocuments({ _id: { $in: ids } }) !== ids.length) fail(400, "Unknown member");
+  const channel = await Channel.create({ name: name.trim(), members: ids, admin: [req.userId] });
+  notify(req.app.get("io"), channelAudience(channel), "chat:channels", {});
+  res.status(201).json({ channel });
+}
+
+export async function getUsersChannel(req, res) {
+  const channels = await Channel.find({
+    $or: [{ members: req.userId }, { admin: req.userId }],
+  }).select(fields).sort({ updatedAt: -1 });
+  res.json({ channels });
+}
+
+export async function getChannelMessages(req, res) {
+  res.json(await history(req.userId, "channel", req.params.channelId, req.query));
+}
+
+export async function channelDetails(req, res) {
+  const { channel } = await conversation(req.userId, "channel", req.params.channelId);
+  const [people, state] = await Promise.all([
+    User.find({ _id: { $in: channelAudience(channel) } }).select(profile),
+    ChatState.findOne({ user: req.userId, conversation: `channel:${channel.id}` }),
+  ]);
+  res.json({
+    members: people.map(user => ({
+      ...user.toObject(),
+      role: channel.admin.map(idOf).includes(user.id) ? "admin" :
+        channel.moderators.map(idOf).includes(user.id) ? "moderator" : "member",
+    })),
+    pinned: channel.pinned,
+    muted: Boolean(state?.muted),
+  });
+}
+
+export async function manageChannel(req, res) {
+  const { action, userId, active } = req.body;
+  const { channel, key } = await conversation(req.userId, "channel", req.params.channelId);
+  if (action === "mute") {
+    if (typeof active !== "boolean") fail(400, "Invalid mute setting");
+    const filter = { user: req.userId, conversation: key };
+    await ChatState.updateOne(filter, { $set: { muted: active } }, { upsert: true })
+      .catch(error => {
+        if (error.code !== 11000) throw error;
+        return ChatState.updateOne(filter, { $set: { muted: active } });
+      });
+    notify(req.app.get("io"), [req.userId], "chat:state", {});
+    return res.sendStatus(204);
+  }
+  if (!validId(userId)) fail(400, "Select a user");
+  if (!channel.admin.map(idOf).includes(req.userId)) fail(403, "Only admins can manage members");
+  if (channel.admin.map(idOf).includes(userId)) fail(400, "Admins cannot be removed or reassigned");
+  const filter = { _id: channel._id, admin: req.userId };
+  let update;
+  switch (action) {
+    case "invite":
+      if (!await User.exists({ _id: userId })) fail(404, "User not found");
+      update = { $addToSet: { members: userId } };
+      break;
+    case "remove":
+      update = { $pull: { members: userId, moderators: userId } };
+      break;
+    case "moderator":
+      if (typeof active !== "boolean") fail(400, "Invalid role");
+      filter.members = userId;
+      update = active ? { $addToSet: { moderators: userId } } : { $pull: { moderators: userId } };
+      break;
+    default:
+      fail(400, "Invalid action");
+  }
+  const updated = await Channel.findOneAndUpdate(filter, update, { new: true }).select(fields);
+  if (!updated) fail(404, "Channel or member not found");
+  notify(req.app.get("io"), [...new Set([...channelAudience(updated), userId])], "chat:channels", {});
+  res.json({ channel: updated });
+}

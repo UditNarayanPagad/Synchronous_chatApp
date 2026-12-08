@@ -1,144 +1,134 @@
-import React, { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { GrAttachment } from "react-icons/gr";
 import { MdEmojiEmotions } from "react-icons/md";
 import { IoSend } from "react-icons/io5";
 import EmojiPicker from "emoji-picker-react";
+import { toast } from "sonner";
 import { useAppStore } from "@/store";
 import { useSocket } from "@/context/SocketContext";
-import { FolderMinus } from "lucide-react";
-import { apiClient } from "@/lib/api-client";
+import { chatApi, chatKey } from "@/lib/chat-api";
 import { UPLOAD_FILE_ROUTE } from "@/utils/constants";
 
-const MessageBar = () => {
+export default function MessageBar() {
   const emojiRef = useRef();
   const fileInputRef = useRef();
   const [message, setMessage] = useState("");
   const [emojiPickerOpen, setEmojiPickerOpen] = useState(false);
-  const {selectedChatType,selectedChatData,userInfo, setFileUploading, setFileUploadProgress, getContacts} = useAppStore();
+  const {
+    selectedChatType, selectedChatData, reply, setReply, pending, putPending, clearPending,
+    receiveMessage, userInfo, fileUploading, setFileUploading, setFileUploadProgress,
+  } = useAppStore();
   const socket = useSocket();
-  const handleAddEmoji = (emoji) => {
-    setMessage((msg) => msg + emoji.emoji);
-  };
+  const key = chatKey(selectedChatType, selectedChatData._id);
+
   useEffect(() => {
-    function handleClickOutside(event) {
-      if (emojiRef.current && !emojiRef.current.contains(event.target)) {
-        setEmojiPickerOpen(false);
-      }
-    }
-    document.addEventListener("mousedown", handleClickOutside
-    );
-    return () => {
-      document.removeEventListener("mousedown", handleClickOutside);
+    const closePicker = event => {
+      if (!emojiRef.current?.contains(event.target)) setEmojiPickerOpen(false);
     };
-  }, [emojiRef]);
-  const handleSendMessage = async () => {
-    if (selectedChatType === "contact") {
-      getContacts();
-      socket.emit("sendMessage",{
-        sender: userInfo.id,
-        content: message,
-        recipient: selectedChatData._id,
-        messageType: "text",
-        fileUrl: undefined,
-      })
-    }
-    else if(selectedChatType === "channel"){
-      socket.emit("sendChannelMessage",{
-        sender: userInfo.id,
-        content: message,
-        messageType: "text",
-        fileUrl: undefined,
-        channelId: selectedChatData._id,
-      })
-    }
-    setMessage("")
-  };
-  const handleAttachmentClick = ()=>{
-    if (fileInputRef.current) {
-      fileInputRef.current.click();
-    }
-  }
-  const handleAttachmentChange = async (event)=>{
+    document.addEventListener("mousedown", closePicker);
+    return () => document.removeEventListener("mousedown", closePicker);
+  }, []);
+
+  async function send(item) {
+    const isCurrentUser = () => useAppStore.getState().userInfo?.id === userInfo.id;
+    if (!isCurrentUser()) return;
+    putPending({ ...item, status: "Sending…" });
     try {
-      const file = event.target.files[0];
-      if (file) {
-        const formData = new FormData()
-        formData.append("file",file)
-        setFileUploading(true)
-        const response = await apiClient.post(UPLOAD_FILE_ROUTE,formData,
-          {withCredentials: true,
-            onUploadProgress: data=>{
-              setFileUploadProgress(Math.round((100*data.loaded / data.total)))
-            }
-          })
-        if (response.status === 200 && response.data) {
-          setFileUploading(false)
-          if (selectedChatType === "contact") {
-            socket.emit("sendMessage",{
-              sender: userInfo.id,
-              content: undefined,
-              recipient: selectedChatData._id,
-              messageType: "file",
-              fileUrl: response.data.filePath,
-              filename: response.data.filename,
-            })
-          }
-          else if(selectedChatType === "channel"){
-            socket.emit("sendChannelMessage",{
-              sender: userInfo.id,
-              content: undefined,
-              messageType: "file",
-              fileUrl: response.data.filePath,
-              filename: response.data.filename,
-              channelId: selectedChatData._id,
-            })
-          }
-        }
-      }
+      if (!socket?.connected) throw new Error("Disconnected");
+      const result = await socket.timeout(8000).emitWithAck(item.event, item.payload);
+      if (result.error) throw new Error(result.error);
+      if (!isCurrentUser()) return;
+      receiveMessage(result.message);
+      clearPending(item.payload.clientId);
     } catch (error) {
-      setFileUploading(false)
-      console.log({error})
+      if (!isCurrentUser()) return;
+      putPending({ ...item, status: "Failed", error: error.message });
     }
   }
+
+  function queue(fields) {
+    const channel = selectedChatType === "channel";
+    void send({
+      key,
+      event: channel ? "sendChannelMessage" : "sendMessage",
+      label: fields.content ?? fields.filename,
+      payload: {
+        clientId: crypto.randomUUID(),
+        [channel ? "channelId" : "recipient"]: selectedChatData._id,
+        replyTo: reply?._id,
+        ...fields,
+      },
+    });
+  }
+
+  function submit(event) {
+    event.preventDefault();
+    if (!message.trim()) return;
+    queue({ messageType: "text", content: message.trim() });
+    setMessage("");
+    setReply(null);
+  }
+
+  async function upload(event) {
+    const file = event.target.files[0];
+    event.target.value = "";
+    if (!file) return;
+    setFileUploading(true);
+    setFileUploadProgress(0);
+    try {
+      const form = new FormData();
+      form.append("file", file);
+      const { data } = await chatApi.post(UPLOAD_FILE_ROUTE, form, {
+        onUploadProgress: ({ loaded, total }) => {
+          if (total) setFileUploadProgress(Math.round(100 * loaded / total));
+        },
+      });
+      queue({ messageType: "file", attachmentId: data.attachmentId, filename: data.filename });
+      const state = useAppStore.getState();
+      if (key === chatKey(state.selectedChatType, state.selectedChatData?._id)) setReply(null);
+    } catch (error) {
+      toast.error(error.response?.data?.error ?? "Could not upload the attachment");
+    } finally {
+      setFileUploading(false);
+    }
+  }
+
   return (
-    <div className="h-[10vh] px-8 pb-9 md:pb-0 gap-2 mb-3 flex justify-center items-center bg-[#262626] ">
-      <div className="flex-1 flex items-center gap-4 rounded-full bg-[#3e3e3e] px-2 ">
-        <input
-          type="text"
-          className="flex-1 bg-transparent p-1.5 rounded-lg focus:outline-none focus:border-none lato-regular "
-          placeholder="Type Message"
-          value={message}
-          onChange={(e) => setMessage(e.target.value)}
-        />
-        <button className="text-neutral-400 focus:outline-none focus:border-none focus:text-white transition-all duration-300" onClick={handleAttachmentClick }>
-          <GrAttachment className="text-lg" />
-        </button>
-        <input type="file" className="hidden" ref={fileInputRef} onChange={handleAttachmentChange} />
-        <div className="relative flex items-center">
-          <button
-            className="text-neutral-400 focus:outline-none focus:border-none focus:text-white transition-all duration-300 text-center"
-            onClick={() => setEmojiPickerOpen(true)}
-          >
-            <MdEmojiEmotions className="text-xl" />
-          </button>
-          <div className="absolute bottom-16 right-[-30px] md:right-0" ref={emojiRef}>
-            <EmojiPicker
-              theme="dark"
-              open={emojiPickerOpen}
-              onEmojiClick={handleAddEmoji}
-              autoFocusSearch={false}
-            />
+    <div className="bg-[#262626] px-4 py-3 md:px-8">
+      {Object.values(pending).filter(item => item.key === key).map(item => (
+        <div key={item.payload.clientId} className="flex items-center gap-2 text-sm text-zinc-300">
+          <span className="truncate">{item.label}</span>
+          <span title={item.error}>{item.status}</span>
+          {item.status === "Failed" && <>
+            <button type="button" className="text-purple-300" onClick={() => send(item)}>Retry</button>
+            <button type="button" onClick={() => clearPending(item.payload.clientId)}>Dismiss</button>
+          </>}
+        </div>
+      ))}
+      {reply && <div className="mb-2 flex justify-between gap-2 text-sm text-purple-200">
+        <span className="truncate">Replying to {reply.content ?? reply.filename}</span>
+        <button type="button" onClick={() => setReply(null)}>Cancel</button>
+      </div>}
+      <form className="flex items-center gap-2" onSubmit={submit}>
+        <div className="flex min-w-0 flex-1 items-center gap-3 rounded-full bg-[#3e3e3e] px-3">
+          <input className="min-w-0 flex-1 bg-transparent p-2 focus:outline-none" aria-label="Message"
+            placeholder={selectedChatType === "channel" ? "Message channel · @username to mention" : "Type a message"}
+            maxLength={10000} value={message} onChange={event => setMessage(event.target.value)} />
+          <button type="button" aria-label="Attach a file" disabled={fileUploading}
+            onClick={() => fileInputRef.current.click()}><GrAttachment /></button>
+          <input ref={fileInputRef} type="file" className="hidden" onChange={upload} />
+          <div ref={emojiRef} className="relative">
+            <button type="button" aria-label="Choose an emoji"
+              onClick={() => setEmojiPickerOpen(open => !open)}><MdEmojiEmotions /></button>
+            <div className="absolute bottom-8 right-0 z-20">
+              <EmojiPicker theme="dark" open={emojiPickerOpen} autoFocusSearch={false}
+                onEmojiClick={emoji => setMessage(text => (text + emoji.emoji).slice(0, 10000))} />
+            </div>
           </div>
         </div>
-      </div>
-      <button
-        className="text-white bg-[#7f22d5] hover:bg-[#9142dc] focus:bg-[#600fab] p-2 rounded-full focus:outline-none focus:border-none focus:text-white transition-all duration-200 text-center"
-        onClick={handleSendMessage}
-      >
-        <IoSend className="text-xl" />
-      </button>
+        <button type="submit" aria-label="Send message" disabled={!message.trim()}
+          className="rounded-full bg-purple-700 p-3 disabled:opacity-50"><IoSend /></button>
+      </form>
     </div>
   );
-};
-
-export default MessageBar;
+}

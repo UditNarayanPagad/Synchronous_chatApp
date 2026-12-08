@@ -1,11 +1,15 @@
-import {Router} from "express"
-import { verifyToken } from "../middlewares/AuthMiddleware.js"
-import { createChannel, getChannelMessages, getUsersChannel } from "../controllers/ChannelController.js"
+import { Router } from "express";
+import { verifyToken } from "../middlewares/AuthMiddleware.js";
+import {
+  channelDetails, createChannel, getUsersChannel, getChannelMessages, manageChannel,
+} from "../controllers/ChannelController.js";
+import { endpoint } from "../chat.js";
 
-const channelRoutes = Router()
-
-channelRoutes.post("/createChannel",verifyToken,createChannel)
-channelRoutes.get("/getUsersChannel",verifyToken,getUsersChannel)
-channelRoutes.get("/getChannelMessages/:channelId",verifyToken,getChannelMessages)
-
-export default channelRoutes;
+const router = Router();
+router.use(verifyToken);
+router.post("/createChannel", endpoint(createChannel));
+router.get("/getUsersChannel", endpoint(getUsersChannel));
+router.get("/getChannelMessages/:channelId", endpoint(getChannelMessages));
+router.get("/:channelId", endpoint(channelDetails));
+router.patch("/:channelId", endpoint(manageChannel));
+export default router;

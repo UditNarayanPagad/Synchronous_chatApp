@@ -1,37 +1,16 @@
 import { useEffect } from "react";
 import NewDm from "./components/new-dm";
 import ProfileInfo from "./components/profile-info";
-import { apiClient } from "@/lib/api-client";
-import { GET_USERS_CHANNEL } from "@/utils/constants";
 import { useAppStore } from "@/store";
 import ContactList from "@/components/ui/contact-list";
 import CreateChannel from "./components/create-channel";
 
 const ContactsContainer = () => {
-  const {
-    directMesagesContacts,
-    setDirectMesagesContacts,
-    getContacts,
-    channels,
-    setChannels,
-    userInfo,
-  } = useAppStore();
-  
-   useEffect(() => {
-    getContacts();
-  }, [setDirectMesagesContacts]);
+  const { directMesagesContacts, getContacts, channels, getChannels, getUnread } = useAppStore();
 
   useEffect(() => {
-    const getChannels = async () => {
-      const response = await apiClient.get(GET_USERS_CHANNEL, {
-        withCredentials: true,
-      });
-      if (response.data.channels) {
-        setChannels(response.data.channels);
-      }
-    };
-    getChannels();
-  }, []);
+    Promise.all([getContacts(), getChannels(), getUnread()]).catch(console.error);
+  }, [getContacts, getChannels, getUnread]);
 
   return (
     <div className="relative md:w-[35vw] lg:w-[30vw] xl:w-[20vw] bg-[#1b1c24] border-r-2 border-[#454143cc] w-full ">

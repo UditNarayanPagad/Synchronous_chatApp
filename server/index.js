@@ -10,49 +10,30 @@ import setupSocket from "./socket.js";
 import messagesRoutes from "./routes/MessagesRoute.js";
 import channelRoutes from "./routes/ChannelRoute.js";
 import { fileURLToPath } from "url";
+import Message from "./models/MessagesModel.js";
+import { ChatState } from "./models/ChatState.js";
 
 dotenv.config();
 
 const app = express();
 const port = process.env.PORT || 3001;
 const databaseUrl = process.env.DATABASE_URL
-const corsOptions = {
-    origin: "*",
-    methods: ["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"],
-    credentials: true,
+const allowedOrigin = (origin, host) => {
+    if (!origin || origin === process.env.ORIGIN) return true;
+    try {
+        return new URL(origin).host === host;
+    } catch {
+        return false;
+    }
 };
 
-app.use(cors(corsOptions));
-
- app.all('*', function(req, res, next) {
-            res.header("Access-Control-Allow-Origin", cors.origin);
-            res.header("Access-Control-Allow-Headers", "Origin, X-Requested-With, Content-Type, Accept");
-            next();
-        });
-
-// Allow preflight requests
-app.options("*", cors(corsOptions));
-
 app.use((req, res, next) => {
-  res.setHeader(
-    "Access-Control-Allow-Origin",
-    "*"
-  );
-  res.setHeader(
-    "Access-Control-Allow-Methods",
-    "GET,HEAD,PUT,PATCH,POST,DELETE,OPTIONS,CONNECT,TRACE"
-  );
-  res.setHeader(
-    "Access-Control-Allow-Headers",
-    "Content-Type, Authorization, X-Content-Type-Options, Accept, X-Requested-With, Origin, Access-Control-Request-Method, Access-Control-Request-Headers"
-  );
-  res.setHeader("Access-Control-Allow-Credentials", true);
-  res.setHeader("Access-Control-Allow-Private-Network", true);
-  //  Firefox caps this at 24 hours (86400 seconds). Chromium (starting in v76) caps at 2 hours (7200 seconds). The default value is 5 seconds.
-  res.setHeader("Access-Control-Max-Age", 7200);
-
-  next();
+    const origin = req.headers.origin;
+    const allowed = allowedOrigin(origin, req.headers.host);
+    if (!allowed && !["GET", "HEAD"].includes(req.method)) return res.sendStatus(403);
+    return cors({ origin: allowed && Boolean(origin), credentials: true })(req, res, next);
 });
+
 // Resolve the __dirname equivalent in ES modules
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -76,16 +57,13 @@ app.get('*', (req, res) => {
     res.sendFile(path.join(__dirname, '../client/dist/index.html'));
 });
 
-const server = app.listen(port, () => {
-    const baseUrl = process.env.NODE_ENV === 'production' 
-        ? `https://synchronous-chatapp.onrender.com` 
-        : `http://localhost:${port}`;
-    
-    console.log(`Server running on ${baseUrl}`);
-});
-setupSocket(server)
-
-mongoose.connect(databaseUrl)
-.then(()=>{    console.log("DB connnected succcesfully");
-})
-.catch(err => console.log(err.message))
+try {
+    await mongoose.connect(databaseUrl);
+    await Promise.all([Message.init(), ChatState.init()]);
+    console.log("MongoDB connected");
+    const server = app.listen(port, () => console.log(`Chat server listening on port ${port}`));
+    app.set("io", setupSocket(server));
+} catch (error) {
+    console.error("Cannot start the chat server:", error.message);
+    process.exit(1);
+}

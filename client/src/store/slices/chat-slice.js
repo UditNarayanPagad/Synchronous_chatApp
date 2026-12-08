@@ -1,4 +1,4 @@
-import { apiClient } from "@/lib/api-client";
+import { chatApi, chatKey, idOf, mergeMessages, messageKey } from "@/lib/chat-api";
 import { GET_CONTACTS_FOR_DM, GET_USERS_CHANNEL } from "@/utils/constants";
 
 export const createChatSlice = (set, get) => ({
@@ -6,91 +6,77 @@ export const createChatSlice = (set, get) => ({
   selectedChatData: undefined,
   selectedChatMessages: [],
   directMesagesContacts: [],
+  channels: [],
+  unread: {},
+  pending: {},
+  reply: null,
   fileUploading: false,
   fileDownloading: false,
   fileUploadProgress: 0,
   fileDownloadProgress: 0,
-  channels: [],
-  addChannel: (channel) => {
-    const channels = get().channels;
-    set({ channels: [channel, ...channels],channelScan:true });
-  },
+  addChannel: (channel) => set(state => ({
+    channels: [channel, ...state.channels.filter(item => item._id !== channel._id)],
+  })),
   setChannels: (channels) => set({ channels }),
   setFileUploading: (fileUploading) => set({ fileUploading }),
   setFileDownloading: (fileDownloading) => set({ fileDownloading }),
   setFileUploadProgress: (fileUploadProgress) => set({ fileUploadProgress }),
-  setFileDownloadProgress: (fileDownloadProgress) =>
-    set({ fileDownloadProgress }),
-  setSelectedChatMessages: (selectedChatMessages) =>
-    set({ selectedChatMessages }),
-  setSelectedChatType: (selectedChatType) => set({ selectedChatType }),
-  setSelectedChatData: (selectedChatData) => set({ selectedChatData }),
-  setDirectMesagesContacts: (directMesagesContacts) =>
-    set({ directMesagesContacts }),
-  closeChat: () =>
-    set({
-      selectedChatData: undefined,
-      selectedChatType: undefined,
-      selectedChatMessages: [],
-    }),
+  setFileDownloadProgress: (fileDownloadProgress) => set({ fileDownloadProgress }),
+  setSelectedChatMessages: (selectedChatMessages) => set({ selectedChatMessages }),
+  setSelectedChatType: (selectedChatType) => set({ selectedChatType, reply: null }),
+  setSelectedChatData: (selectedChatData) => set(state => ({
+    selectedChatData, reply: null,
+    ...(state.selectedChatData?._id !== selectedChatData?._id ? { selectedChatMessages: [] } : {}),
+  })),
+  setDirectMesagesContacts: (directMesagesContacts) => set({ directMesagesContacts }),
+  setReply: (reply) => set({ reply }),
+  closeChat: () => set({
+    selectedChatData: undefined,
+    selectedChatType: undefined,
+    selectedChatMessages: [],
+    reply: null,
+  }),
   getContacts: async () => {
-    const response = await apiClient.get(GET_CONTACTS_FOR_DM, {
-      withCredentials: true,
-    });
-    if (response.data.contacts) {
-      set({ contacts: response.data.contacts });
-      set({ directMesagesContacts: response.data.contacts });
+    const { data } = await chatApi.get(GET_CONTACTS_FOR_DM);
+    set({ directMesagesContacts: data.contacts });
+  },
+  getChannels: async () => {
+    const { data } = await chatApi.get(GET_USERS_CHANNEL);
+    const { selectedChatType, selectedChatData, closeChat } = get();
+    if (selectedChatType === "channel" && !data.channels.some(channel => channel._id === selectedChatData?._id)) {
+      closeChat();
     }
+    set({ channels: data.channels });
   },
-  addMessage: (message) => {
-    const selectedChatMessages = get().selectedChatMessages;
-    const selectedChatType = get().selectedChatType;
-
-    set({
-      selectedChatMessages: [
-        ...selectedChatMessages,
-        {
-          ...message,
-          recepient:
-            selectedChatType === "channel"
-              ? message.recepient
-              : message.recipient._id,
-          sender:
-            selectedChatType === "channel"
-              ? message.sender
-              : message.sender._id,
-        },
-      ],
-    });
+  getUnread: async () => {
+    const { data } = await chatApi.get("/api/messages/unread");
+    set({ unread: data.unread });
   },
-  addChannelInChannelList: (message) => {
-    const channels = get().channels;
-    const data = channels.find((channel) => channel._id === message.channelId);
-    const index = channels.findIndex(
-      (channel) => channel._id === message.channelId
-    );
-    if (index !== -1 && index !== undefined) {
-      channels.splice(index, 1);
-      channels.unshift(data);
+  putPending: (item) => set(state => ({ pending: { ...state.pending, [item.payload.clientId]: item } })),
+  clearPending: (id) => set(state => {
+    const pending = { ...state.pending };
+    delete pending[id];
+    return { pending };
+  }),
+  receiveMessage: (message, update = false) => set(state => {
+    const user = state.userInfo?.id;
+    if (!user) return {};
+    const key = messageKey(message, user);
+    const current = chatKey(state.selectedChatType, state.selectedChatData?._id);
+    const next = {};
+    if (key === current && (!update || state.selectedChatMessages.some(item => item._id === message._id))) {
+      next.selectedChatMessages = mergeMessages(state.selectedChatMessages, [message]);
     }
-  },
-  addContactsInDMContacts: (message) => {
-    const userId = get().userInfo.id;
-    const fromId =
-      message.sender._id === userId
-        ? message.recipient._id
-        : message.sender._id;
-    const fromData =
-      message.sender._id === userId ? message.recipient : message.sender;
-    const dmContacts = get().directMesagesContacts;
-    const data = dmContacts.find((contact) => contact._id === fromId);
-    const index = dmContacts.findIndex((contact) => contact._id === fromId);
-    if (index != -1 && index !== undefined) {
-      dmContacts.splice(index, 1);
-      dmContacts.unshift(data);
-    } else {
-      dmContacts.unshift(fromData);
+    if (!update && !message.channelId) {
+      const peer = idOf(message.sender) === user ? message.recipient : message.sender;
+      if (peer?._id) {
+        next.directMesagesContacts = [peer, ...state.directMesagesContacts.filter(item => item._id !== peer._id)];
+      }
     }
-    set({ directMesagesContacts: dmContacts });
-  },
+    return next;
+  }),
+  clearChatSession: () => set({
+    selectedChatType: undefined, selectedChatData: undefined, selectedChatMessages: [],
+    channels: [], directMesagesContacts: [], unread: {}, pending: {}, reply: null,
+  }),
 });
