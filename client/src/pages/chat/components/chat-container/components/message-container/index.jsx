@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Check, CheckCheck, ChevronDown, ChevronUp, Copy, Download, FileText, Reply, Search, X } from "lucide-react";
+import { Check, CheckCheck, ChevronDown, ChevronUp, Copy, Download, FileText, Pencil, Pin, Reply, Search, Trash2, X } from "lucide-react";
+import MessageOptions from "@/components/chat/message-options";
+import { ProfileView } from "@/components/chat/profile-view";
 import { toast } from "sonner";
 import moment from "moment";
 import { useAppStore } from "@/store";
@@ -8,6 +10,7 @@ import { apiClient } from "@/lib/api-client";
 import { chatApi, getHistory, idOf, mergeMessages } from "@/lib/chat-api";
 
 const emojis = ["👍", "❤️", "😂", "🎉", "😮", "😢"];
+const emojiNames = ["Thumbs up", "Heart", "Laugh", "Celebrate", "Surprised", "Sad"];
 const safeImages = new Set(["image/png", "image/jpeg", "image/gif", "image/webp", "image/avif"]);
 
 function unsafeExternal(url) {
@@ -260,10 +263,38 @@ export default function MessageContainer({ searchOpen, onCloseSearch }) {
     const receipt = seen ? "Read" : delivered ? "Delivered" : "Sent";
     const pinned = channel?.pinned?.includes(message._id);
     const reply = message.replyTo;
+    const text = message.messageType === "text";
+    const options = [];
+    if (text && message.content) options.push({ label: "Copy message", icon: Copy, run: async () => {
+      try {
+        await copyText(message.content);
+        toast.success("Message copied");
+      } catch {
+        toast.error("Could not copy the message");
+      }
+    } });
+    if (own && text) options.push({ label: "Edit message", icon: Pencil, run: () => {
+      setEditing(message._id);
+      setDraft(message.content);
+    } });
+    if (own) options.push({ label: "Delete message", icon: Trash2, danger: true, run: () => {
+      if (window.confirm("Delete this message?")) void mutate(message, "delete");
+    } });
+    if (canPin) options.push({ label: pinned ? "Unpin" : "Pin", icon: Pin,
+      run: () => mutate(message, "pin", { active: !pinned }) });
+    const reactions = emojis.map((emoji, index) => {
+      const active = Boolean(message.reactions?.some(reaction => reaction.emoji === emoji && reaction.user === userInfo.id));
+      return { emoji, active, label: emojiNames[index],
+        run: () => mutate(message, "react", { emoji, active: !active }) };
+    });
     return <article id={`message-${message._id}`} className={`my-2.5 flex ${own ? "justify-end" : "justify-start"}`}>
       <div className={`min-w-0 max-w-[92%] rounded-2xl border border-white/10 px-3.5 py-2 sm:max-w-[78%] lg:max-w-[min(70%,46rem)] ${own ? "rounded-br-md bg-[#38265b]" : "rounded-bl-md bg-[#282932]"} ${jumped === message._id ? "ring-2 ring-purple-300" : ""}`}>
         {!own && type === "channel" && <div className="mb-1 text-xs font-semibold text-purple-200">
-          {message.sender?.firstName || message.sender?.email || "Former member"}
+          {message.sender?._id ? <ProfileView person={message.sender}>
+            <button type="button" className="rounded hover:underline">
+              {message.sender.firstName || message.sender.email}
+            </button>
+          </ProfileView> : "Former member"}
         </div>}
         {pinned && !message.deletedAt && <p className="text-xs text-purple-200">Pinned</p>}
         {reply && <blockquote className="mb-1 max-w-xs truncate border-l-2 border-purple-300 pl-2 text-xs text-zinc-200">
@@ -274,7 +305,7 @@ export default function MessageContainer({ searchOpen, onCloseSearch }) {
             event.preventDefault();
             void mutate(message, "edit", { content: draft });
           }}>
-            <input aria-label="Edit message" className="rounded bg-black/30 px-2" value={draft}
+            <textarea autoFocus aria-label="Edit message" className="w-full min-w-0 rounded bg-black/30 p-2" value={draft}
               onChange={event => setDraft(event.target.value)} maxLength={10000} required />
             <button>Save</button><button type="button" onClick={() => setEditing(null)}>Cancel</button>
           </form> : message.messageType === "file" ? renderFile(message) :
@@ -292,33 +323,7 @@ export default function MessageContainer({ searchOpen, onCloseSearch }) {
             <button type="button" aria-label="Reply" title="Reply" className="message-action" onClick={() => setReply(message)}>
               <Reply size={15} aria-hidden="true" />
             </button>
-            {message.messageType === "text" && message.content && <button type="button" aria-label="Copy message" title="Copy message"
-              className="message-action" onClick={async () => {
-                try {
-                  await copyText(message.content);
-                  toast.success("Message copied");
-                } catch {
-                  toast.error("Could not copy the message");
-                }
-              }}><Copy size={15} aria-hidden="true" /></button>}
-            {own && message.messageType === "text" && <button onClick={() => {
-              setEditing(message._id);
-              setDraft(message.content);
-            }}>Edit</button>}
-            {own && <button onClick={() => {
-              if (window.confirm("Delete this message?")) void mutate(message, "delete");
-            }}>Delete</button>}
-            {canPin && <button onClick={() => mutate(message, "pin", { active: !pinned })}>{pinned ? "Unpin" : "Pin"}</button>}
-            <details className="relative">
-              <summary className="cursor-pointer">React</summary>
-              <div className="absolute right-0 z-10 flex rounded bg-zinc-950 p-1">
-                {emojis.map(emoji => {
-                  const active = message.reactions?.some(reaction => reaction.emoji === emoji && reaction.user === userInfo.id);
-                  return <button key={emoji} aria-pressed={Boolean(active)} className="p-1"
-                    onClick={() => mutate(message, "react", { emoji, active: !active })}>{emoji}</button>;
-                })}
-              </div>
-            </details>
+            <MessageOptions reactions={reactions} options={options} />
           </>}
         </div>
         {!message.deletedAt && <div className="flex gap-2">
@@ -379,7 +384,11 @@ export default function MessageContainer({ searchOpen, onCloseSearch }) {
       {loadError && <button className="block py-2 text-red-200" onClick={latest}>Could not load messages. Retry</button>}
       {next && <button disabled={loading} className="mx-auto block py-2 text-sm text-purple-200"
         onClick={() => { following.current = false; void load({ before: next }); }}>Load older messages</button>}
-      {loading && <p className="py-2 text-sm text-zinc-400">Loading messages…</p>}
+      {loading && !messages.length && <div role="status" aria-label="Loading messages" className="space-y-3 py-4">
+        <div className="h-10 w-44 max-w-[65%] rounded-xl bg-white/10 motion-safe:animate-pulse" />
+        <div className="ml-auto h-11 w-56 max-w-[72%] rounded-xl bg-violet-400/15 motion-safe:animate-pulse" />
+        <div className="h-9 w-32 max-w-[55%] rounded-xl bg-white/10 motion-safe:animate-pulse" />
+      </div>}
       {!loading && !loadError && !messages.length && <p className="py-4 text-zinc-400">No messages yet</p>}
       {!jumped && firstUnread && !messages.some(message => message._id === firstUnread) &&
         <p className="my-3 text-center text-xs text-purple-200">Earlier unread messages are in the previous pages</p>}

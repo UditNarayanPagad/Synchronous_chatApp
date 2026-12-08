@@ -123,7 +123,7 @@ export function createVoiceSession(socket, onChange, onRemoteMedia) {
   }
 
   function begin(id, person, mode, status) {
-    call = { id, person, mode, status, signals: [], candidates: [], chain: Promise.resolve(), muted: false, cameraOff: false };
+    call = { id, person, mode, status, signals: [], candidates: [], chain: Promise.resolve(), muted: false, cameraOff: false, remoteCameraOff: false };
     onChange({ ...call });
     return call;
   }
@@ -185,6 +185,11 @@ export function createVoiceSession(socket, onChange, onRemoteMedia) {
     "call:signal": signal => {
       if (call?.id === signal.id) enqueue(call, signal);
     },
+    "call:camera": ({ id, off }) => {
+      if (call?.id !== id || call.mode !== "video") return;
+      call.remoteCameraOff = off;
+      update(call.status);
+    },
     "call:ended": ({ id, reason }) => {
       if (call?.id !== id) return;
       close();
@@ -211,6 +216,10 @@ export function createVoiceSession(socket, onChange, onRemoteMedia) {
       call.cameraOff = !call.cameraOff;
       call.stream.getVideoTracks().forEach(track => { track.enabled = !call.cameraOff; });
       update(call.status);
+      const current = call;
+      void request("call:camera", { id: current.id, off: current.cameraOff }).catch(() => {
+        if (call === current) toast.error("Could not share your camera status");
+      });
     },
     dispose() {
       hangUp();

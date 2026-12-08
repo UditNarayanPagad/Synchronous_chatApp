@@ -109,6 +109,17 @@ export function attachCalls(io) {
       return {};
     });
 
+    listen("call:camera", ({ id, off }) => {
+      const call = calls.get(id);
+      if (call?.mode !== "video" || !call.recipientSocket || typeof off !== "boolean") {
+        return { error: "Camera state is unavailable" };
+      }
+      const caller = socket.id === call.callerSocket;
+      if (!caller && socket.id !== call.recipientSocket) return { error: "Call not available" };
+      io.to(caller ? call.recipientSocket : call.callerSocket).emit("call:camera", { id, off });
+      return {};
+    });
+
     listen("call:connected", ({ id }) => {
       const call = calls.get(id);
       if (call?.recipientSocket && [call.callerSocket, call.recipientSocket].includes(socket.id)) {

@@ -96,9 +96,11 @@ export default function MessageBar() {
   return (
     <div className="shrink-0 bg-[#262626] px-3 pt-2 pb-[max(.5rem,env(safe-area-inset-bottom))] md:px-5">
       {Object.values(pending).filter(item => item.key === key).map(item => (
-        <div key={item.payload.clientId} className="flex items-center gap-2 text-sm text-zinc-300">
-          <span className="truncate">{item.label}</span>
-          <span title={item.error}>{item.status}</span>
+        <div key={item.payload.clientId} role="status" className="ml-auto mb-1 flex w-fit max-w-full items-center gap-2 rounded-lg bg-violet-950/70 px-3 py-1.5 text-sm text-zinc-200">
+          <span className="min-w-0 truncate">{item.label}</span>
+          <span className="shrink-0 text-xs text-violet-200" title={item.error}>{item.status}</span>
+          {item.status !== "Failed" && <span aria-hidden="true"
+            className="h-1.5 w-5 shrink-0 rounded-full bg-violet-300/60 motion-safe:animate-pulse" />}
           {item.status === "Failed" && <>
             <button type="button" className="text-purple-300" onClick={() => send(item)}>Retry</button>
             <button type="button" onClick={() => clearPending(item.payload.clientId)}>Dismiss</button>

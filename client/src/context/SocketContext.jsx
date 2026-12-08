@@ -30,8 +30,8 @@ export const SocketProvider = ({ children }) => {
     connection.on("chat:message", message => {
       const state = useAppStore.getState();
       state.receiveMessage(message);
-      refreshUnread();
       if (idOf(message.sender) === user) return;
+      refreshUnread();
       if (!message.channelId) connection.emit("chat:received", message._id);
       const key = messageKey(message, user);
       if (state.unread[key]?.muted) return;

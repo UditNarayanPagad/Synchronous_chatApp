@@ -1,7 +1,6 @@
 import { ArrowLeft, Phone, Search, Settings, Video, X } from "lucide-react";
-import { Avatar, AvatarImage } from "@radix-ui/react-avatar";
+import { ProfileAvatar, ProfileView } from "@/components/chat/profile-view";
 import { useState } from "react";
-import { getColor } from "@/lib/utils";
 import { personName } from "@/lib/notifications";
 import { useAppStore } from "@/store";
 import { useVoiceCall } from "@/features/voice-call";
@@ -17,17 +16,22 @@ export default function ChatHeader({ searchOpen, onSearch }) {
   return <>
     <header className="flex min-h-16 min-w-0 shrink-0 items-center gap-2 border-b border-white/10 bg-[#22232d] px-2 md:px-4">
       <button type="button" className="chat-icon chat-back" aria-label="Back to chats" onClick={closeChat}><ArrowLeft size={21} /></button>
-      <Avatar className="grid h-9 w-9 shrink-0 place-items-center overflow-hidden rounded-full bg-violet-900">
-        {selectedChatData.image?.path ?
-          <AvatarImage src={selectedChatData.image.path} alt="" className="h-full w-full object-cover" /> :
-          <span className={`grid h-full w-full place-items-center rounded-full uppercase ${getColor(channel ? 1 : selectedChatData.color)}`}>
-            {name?.[0]}
-          </span>}
-      </Avatar>
-      <div className="min-w-0 flex-1">
-        <h1 className="truncate text-sm font-semibold sm:text-base">{name}</h1>
-        <p className="truncate text-xs text-zinc-400">{subtitle}</p>
-      </div>
+      {channel ? <div className="flex min-w-0 flex-1 items-center gap-2">
+        <ProfileAvatar person={{ firstName: name }} className="h-9 w-9" />
+        <div className="min-w-0">
+          <h1 className="truncate text-sm font-semibold sm:text-base">{name}</h1>
+          <p className="truncate text-xs text-zinc-400">{subtitle}</p>
+        </div>
+      </div> : <ProfileView person={selectedChatData}>
+        <button type="button" aria-label={`View profile for ${name}`} title="View profile"
+          className="flex min-w-0 flex-1 items-center gap-2 rounded-lg py-1 text-left hover:bg-white/5">
+          <ProfileAvatar person={selectedChatData} className="h-9 w-9" />
+          <div className="min-w-0">
+            <h1 className="truncate text-sm font-semibold sm:text-base">{name}</h1>
+            <p className="truncate text-xs text-zinc-400">{subtitle}</p>
+          </div>
+        </button>
+      </ProfileView>}
       {channel ?
         <button type="button" className="chat-icon" aria-label="Channel settings" title="Channel settings"
           aria-expanded={settings} onClick={() => setSettings(open => !open)}><Settings size={19} /></button> :
